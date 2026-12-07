@@ -156,6 +156,9 @@ def main():
     ap.add_argument("--eingang", default="xyz", choices=["xyz", "sh"],
                     help="xyz = Einheitsvektor; sh = Kugelflächenfunktionen (Rußwurm et al. 2024)")
     ap.add_argument("--L", type=int, default=10, help="Anzahl Legendre-Grade für --eingang sh (L² Merkmale)")
+    ap.add_argument("--weich", type=int, default=0,
+                    help="weiche Ziele: Klassenverteilung der K nächsten Trainingspunkte (inkl. Punkt selbst), 0 = aus")
+    ap.add_argument("--alpha", type=float, default=1.0, help="Anteil der Nachbarverteilung am Ziel (Rest: eigenes Label)")
     ap.add_argument("--name", default="")
     a = ap.parse_args()
 
@@ -174,12 +177,27 @@ def main():
     Xtr, ytr, Xte, yte, dte, nnte = lade(a.daten, a.testdatei)
     N = len(ytr)
     Xtr32, ytr_d = jnp.asarray(Xtr, DT), jnp.asarray(ytr)
+    ziel_d = ytr_d
+    if a.weich > 0:  # Nachbarschafts-Verteilung als weiches Ziel
+        from scipy.spatial import cKDTree
+        lo, la = np.deg2rad(Xtr[:, 0]), np.deg2rad(Xtr[:, 1])
+        v = np.c_[np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)]
+        _, nb = cKDTree(v).query(v, k=a.weich, workers=-1)
+        Q = np.zeros((N, NKL), np.float32)
+        for j in range(a.weich):
+            Q[np.arange(N), ytr[nb[:, j]]] += 1.0 / a.weich
+        Q = a.alpha * Q + (1 - a.alpha) * np.eye(NKL, dtype=np.float32)[ytr]
+        ziel_d = jnp.asarray(Q, DT)
+        print("weiche Ziele: K", a.weich, "alpha", a.alpha, "Anteil Punkte mit eigenem Label < 1:", float((Q[np.arange(N), ytr] < 1).mean()), flush=True)
     fwd = make_forward(a.act, w0, a.snake_a, a.eingang, a.L)
     params = init_params(jax.random.PRNGKey(a.seed), a.act, a.tiefe, w, w0, d_in)
     assert sum(p.size for p in jax.tree_util.tree_leaves(params)) == P
 
     def ce(params, X, y):
-        l = optax.softmax_cross_entropy_with_integer_labels(fwd(params, X), y)
+        if y.ndim == 2:  # weiche Ziele
+            l = optax.softmax_cross_entropy(fwd(params, X), y)
+        else:
+            l = optax.softmax_cross_entropy_with_integer_labels(fwd(params, X), y)
         if a.verlust == "kappung":  # sättigt bei tau: hoffnungslose Punkte ziehen kaum noch Kapazität
             l = a.tau * (1.0 - jnp.exp(-l / a.tau))
         return l.mean()
@@ -213,7 +231,7 @@ def main():
             p, s, k = c
             k, kk = jax.random.split(k)
             idx = jax.random.randint(kk, (a.batch,), 0, N)
-            l, g = jax.value_and_grad(ce)(p, Xtr32[idx], ytr_d[idx])
+            l, g = jax.value_and_grad(ce)(p, Xtr32[idx], ziel_d[idx])
             u, s = tx.update(g, s, p)
             return optax.apply_updates(p, u), s, k
         return jax.lax.fori_loop(0, 100, body, (params, opt_state, key))
