@@ -1,31 +1,41 @@
-# Weights & Biases sweep over the Wrap + MLP baseline (train.py).
+# Weights & Biases sweep over Instant-NGP on the land-cover map (train.py).
+# train.py needs tiny-cuda-nn, which is not in pyproject.toml because it has to be
+# compiled on a machine with a GPU and the CUDA compiler of PyTorch's CUDA version:
+#
+#   uv pip install --no-build-isolation \
+#     "git+https://github.com/NVlabs/tiny-cuda-nn/#subdirectory=bindings/torch"
 #
 #   uv run wandb sweep sweep.yaml           # registers the sweep, prints its ID
 #   uv run wandb agent <entity/project/ID>  # runs trials; add --count N to cap them
 
 program: train.py
 project: neuralearthfields-team1
-name: wrap-mlp
+name: instant-ngp
 method: bayes  # picks the next trial from the results so far
 
 metric:
-  name: efficiency_score  # S = P + E², E counted over all training points (Overfitter score)
+  # log10 of S = P + E² (Overfitter score), E counted over all training points.
+  # The logarithm, because S ranges from millions to 10^12.
+  name: log10_efficiency_score
   goal: minimize
 
+# Everything not listed here keeps its default in train.py.
+# With E = 0 in reach, S is the model size: the sweep looks for the smallest
+# model that still fits every point.
 parameters:
+  hash_log2_size:  # log2 of the table rows per level; the main cost in P
+    values: [14, 15, 16, 17, 18, 19]
+  hash_features:  # learned values per grid corner
+    values: [1, 2, 4]
+  hash_levels:  # number of grid resolutions
+    values: [8, 12, 16]
+  hash_finest_resolution:  # finest grid; the points are 1/5233 of the map height apart
+    values: [4096, 8192, 16384]
+  mlp_neurons:  # width of the fully fused MLP
+    values: [16, 32, 64]
   learning_rate:
     distribution: log_uniform_values
-    min: 1.0e-4
-    max: 1.0e-2
-  batch_size:
-    values: [1024, 4096, 16384]
-  input_dim:
-    values: [248, 496, 992]
-  hidden_dim:
-    values: [248, 496, 992]
-  output_dim:
-    values: [248, 496, 992]
-  train_steps:
-    value: 5000
-  seed:
-    value: 0
+    min: 3.0e-3
+    max: 3.0e-2
+  batch_size:  # a step costs about the same at any size, so large batches see more points per second
+    values: [4096, 16384, 65536, 262144]
