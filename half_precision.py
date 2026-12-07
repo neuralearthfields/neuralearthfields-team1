@@ -14,7 +14,6 @@ from pathlib import Path
 
 import numpy as np
 import onnx
-import onnxruntime
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from onnx import TensorProto, helper, numpy_helper
@@ -63,6 +62,8 @@ def to_half(model, min_size):
 
 
 def mistakes(path, coords, targets, chunk_size=2**18):
+    import onnxruntime  # not a project dependency; train_half.py imports to_half only
+
     session = onnxruntime.InferenceSession(path, providers=["CPUExecutionProvider"])
     return sum(
         int(

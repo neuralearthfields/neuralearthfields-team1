@@ -1,0 +1,39 @@
+# Weights & Biases sweep over Instant-NGP with the hash table stored in float16
+# (train_half.py). Setup as in sweep.yaml (tiny-cuda-nn, a GPU):
+#
+#   uv run wandb sweep sweep_half.yaml      # registers the sweep, prints its ID
+#   uv run wandb agent <entity/project/ID>  # runs trials; add --count N to cap them
+
+program: train_half.py
+project: neuralearthfields-team1
+name: instant-ngp-half
+method: bayes
+
+metric:
+  # log10 of S = P + E², as the competition scores it: P the size of the
+  # half-precision ONNX file in MB, E the training points misclassified after
+  # rounding the table to float16. One mistake costs as much as 1 MB, so the
+  # sweep looks for the smallest table that survives the rounding with E = 0.
+  name: log10_efficiency_score
+  goal: minimize
+
+# Around the best float32 setting (L 12, F 4, log2 T 18, N_max 8192, 32 neurons:
+# 13.8 MB in float16). float16 halves the cost of a table row, so larger tables
+# are back in range. Everything not listed keeps its default in train.py.
+parameters:
+  hash_log2_size:
+    values: [16, 17, 18, 19, 20]
+  hash_features:
+    values: [2, 4, 8]
+  hash_levels:
+    values: [8, 10, 12, 14, 16]
+  hash_finest_resolution:  # the points are 1/5233 of the map height apart
+    values: [4096, 8192, 16384]
+  mlp_neurons:
+    values: [16, 32, 64]
+  learning_rate:
+    distribution: log_uniform_values
+    min: 3.0e-3
+    max: 2.0e-2
+  batch_size:
+    values: [65536, 262144]
