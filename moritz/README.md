@@ -10,6 +10,7 @@ JAX training code for coordinate-only land-cover networks (lon/lat → 11 WorldC
 - `export_onnx.py` – trained weights → `model.onnx` + `submission.zip` (competition format), checks E with onnxruntime.
 - `export_ensemble.py` – several trained models → one ONNX that averages their softmax probabilities.
 - `run_ensemble.sh` – recipe of the 4-member ensemble (train members, export one ONNX).
+- `run_overfit.sh` – recipes for the Most Efficient Overfitter (memorising sine MLPs, w0 300).
 - `score_notebook.py` – scores ONNX submissions exactly like the starter notebook (P, E, P + E², test accuracy).
 - `run_sin300k.sh` – recipe of the submitted sine model (depth 8, ~300k parameters, w0 60, SOAP 60k steps, τ 3).
 
