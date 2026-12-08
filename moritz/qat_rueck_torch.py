@@ -38,7 +38,7 @@ def main():
     ap.add_argument("--start", type=int, default=1, help="first layer to quantise (earlier ones must be quantised in --init)")
     ap.add_argument("--lr1", type=float, default=2e-6)
     ap.add_argument("--lr", type=float, default=1e-6)
-    ap.add_argument("--schritte1", type=int, default=12000)
+    ap.add_argument("--schritte1", type=int, default=8000)
     ap.add_argument("--schritte", type=int, default=6000)
     ap.add_argument("--warmup", type=int, default=100)
     ap.add_argument("--batch", type=int, default=65536)
@@ -49,6 +49,8 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--plateau", type=int, default=1500, help="end the Adam phase when the best E has not improved for this many steps and E < 1000")
     ap.add_argument("--lbfgs", type=int, default=0, help="L-BFGS finishing rounds per stage (0 = off)")
+    ap.add_argument("--lbfgs_max", type=int, default=60, help="keep doing L-BFGS rounds while they improve, up to this many")
+    ap.add_argument("--lbfgs_geduld", type=int, default=4, help="stop after this many rounds without improvement")
     ap.add_argument("--hinge", type=float, default=0.15, help="target margin of the squared-hinge finishing loss")
     ap.add_argument("--name", required=True)
     ap.add_argument("--aus", default="results_qat")
@@ -116,7 +118,10 @@ def main():
         params = [Wt[i] for i in frei] + bt
         opt = torch.optim.LBFGS(params, lr=1.0, max_iter=20, history_size=20, line_search_fn="strong_wolfe")
         bestes = None
-        for r in range(a.lbfgs):
+        ohne = 0
+        for r in range(max(a.lbfgs, a.lbfgs_max)):
+            if r >= a.lbfgs and ohne >= a.lbfgs_geduld:
+                break
             with torch.no_grad():
                 m = margen(Wt, bt)
             aktiv = torch.nonzero(m < a.hinge + 0.5)[:, 0]
@@ -124,7 +129,10 @@ def main():
             print({"lbfgs": r, "E": E, "unter_stop": unter, "aktiv": int(len(aktiv)), "marge_min": round(float(m.min()), 4)}, flush=True)
             if bestes is None or (E, unter) < bestes:
                 bestes = (E, unter)
+                ohne = 0
                 sichere(Wt, bt, tag, {"E": E, "lbfgs": r})
+            else:
+                ohne += 1
             if E == 0 and unter == 0:
                 break
             Xa, ya = X[aktiv], y[aktiv]
