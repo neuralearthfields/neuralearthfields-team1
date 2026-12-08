@@ -178,15 +178,19 @@ def main():
             vorher = (E, unter, mm)
             Xa, ya = X[aktiv], y[aktiv]
 
-            def closure():
+            def closure():  # chunked: same objective, bounded memory for large active sets
                 opt.zero_grad(set_to_none=True)
-                Ws, bs = aktuell(Wt, bt)
-                lg = vorwaerts(Ws, bs, Xa)
-                wahr = lg.gather(1, ya[:, None])[:, 0]
-                andere = lg.scatter(1, ya[:, None], -1e9).max(1).values
-                loss = torch.relu(a.hinge - (wahr - andere)).pow(2).sum()
-                loss.backward()
-                return loss
+                gesamt = torch.zeros((), device=dev)
+                for i in range(0, len(Xa), 1 << 18):
+                    Ws, bs = aktuell(Wt, bt)
+                    lg = vorwaerts(Ws, bs, Xa[i:i + (1 << 18)])
+                    yy = ya[i:i + (1 << 18)]
+                    wahr = lg.gather(1, yy[:, None])[:, 0]
+                    andere = lg.scatter(1, yy[:, None], -1e9).max(1).values
+                    loss = torch.relu(a.hinge - (wahr - andere)).pow(2).sum()
+                    loss.backward()
+                    gesamt = gesamt + loss.detach()
+                return gesamt
             opt.step(closure)
         return bestes
 
