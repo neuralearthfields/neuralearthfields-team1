@@ -85,7 +85,6 @@ def tabelle(s, x, y, w, zeilen, spalten_w, groesse=14, hervor=None):
 
 def fuss(s, n):
     text(s, 0.6, 7.0, 9, 0.35, "Team 1 · Neural Earth Fields Hackathon · Bonn, 8 Dec 2026", groesse=10, farbe=GRAU)
-    text(s, 12.0, 7.0, 0.8, 0.35, str(n), groesse=10, farbe=GRAU, ausrichtung=PP_ALIGN.RIGHT)
 
 
 
@@ -117,9 +116,9 @@ text(s, 0.9, 5.8, 11.5, 0.5, "Neural Earth Fields Benchmark & Hackathon, Univers
 # 2 Ergebnisse
 s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Our current submissions")
 for x, kopf, name, zahl, unter, rest in [
-    (0.6, "Most Efficient Overfitter", "klein-2", "1.78 MB", "E = 0 on all 5,504,940 training points · rank 4",
+    (0.6, "Efficiency (overfitter)", "klein-2", "1.78 MB", "E = 0 on all 5,504,940 training points · rank 4",
      ["one single sine MLP (SIREN), 8 layers, 1.75 M weights", "weights stored in 7–9 bit, first layer float32", "S = size in MB + E² = 1.78"]),
-    (6.9, "Overparameterized Interpolator", "genau-5", "83.1 %", "held-out accuracy · rank 3",
+    (6.9, "Interpolation", "genau-5", "83.1 %", "held-out accuracy · rank 3",
      ["student network, input only (lon, lat)", "trained on labels of an AlphaEarth teacher", "ensemble of 6 hash-grid experts, 3.2 GB"])]:
     karte(s, x, 1.55, 5.85, 5.1)
     text(s, x + 0.4, 1.8, 5.1, 0.5, kopf + "  ·  " + name, groesse=19, farbe=MITTEL, fett=True, schrift=KOPF)
@@ -309,6 +308,36 @@ s.notes_slide.notes_text_frame.text = ("Region 6.4–7.8° E, 50.3–51.0° N, p
                                        "klein-2 memorises the 5 km points but has no information between them; genau-5 shows the river, "
                                        "Cologne (top), Bonn (centre), Koblenz (bottom right) and the field pattern.")
 
+# Längengrad-Experten
+s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "genau-5: why longitude bands")
+MX, MY, MW = 0.6, 2.45, 8.9; MH = MW / 2.5
+fx = lambda lon: MX + (lon + 180) / 360 * MW
+s.shapes.add_picture("karten/global_genau-5.png", Inches(MX), Inches(MY), width=Inches(MW))
+for zy, kopf, grenzen, farbe in [(1.45, "Set A: 4 experts, 2²⁵ rows each", [-180, -56.8, 27.6, 92.3, 180], MITTEL),
+                                 (1.95, "Set B: 2 experts, 2²⁶ rows each", [-180, 27.6, 180], DUNKEL)]:
+    for j, (l0, l1) in enumerate(zip(grenzen[:-1], grenzen[1:])):
+        b = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(fx(l0) + 0.02), Inches(zy), Inches(fx(l1) - fx(l0) - 0.04), Inches(0.38))
+        b.fill.solid(); b.fill.fore_color.rgb = farbe; b.line.fill.background()
+        tf = b.text_frame; tf.margin_left = tf.margin_right = Inches(0.03); p0 = tf.paragraphs[0]; p0.alignment = PP_ALIGN.CENTER
+        r = p0.add_run(); r.text = ("A" if farbe == MITTEL else "B") + str(j + 1); r.font.size = Pt(12); r.font.bold = True
+        r.font.color.rgb = WEISS; r.font.name = KOERPER; tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+for lon, farbe in [(-56.8, MITTEL), (27.6, AKZENT), (92.3, MITTEL)]:
+    l = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(fx(lon) - 0.015), Inches(1.45), Inches(0.03), Inches(MY + MH - 1.45))
+    l.fill.solid(); l.fill.fore_color.rgb = farbe; l.line.fill.background()
+for lon, t in [(-56.8, "56.8° W"), (27.6, "27.6° E"), (92.3, "92.3° E")]:
+    text(s, fx(lon) - 0.5, MY + MH + 0.02, 1.0, 0.3, t, groesse=11, farbe=GRAU, ausrichtung=PP_ALIGN.CENTER)
+text(s, MX, MY + MH + 0.35, MW, 0.6, ["A: 4 experts with 2\u00b2\u2075 table rows each  \u00b7  B: 2 experts with 2\u00b2\u2076 rows each  \u00b7  "
+                                      "lines: band edges (27.6\u00b0 E is shared by both sets)"], groesse=12, farbe=TEXT)
+karte(s, 9.85, 1.45, 2.9, 5.0)
+punkte(s, 10.05, 1.65, 2.6, 4.7, ["One hash table is too small for 10.8 billion labels: far-apart places collide in the same rows",
+                                   "Each expert gets its own tables for one band, so capacity grows with the number of experts",
+                                   "Band edges give every expert the same land area",
+                                   "Every point is predicted by one expert of A plus one of B; their logits are summed"], groesse=12)
+fuss(s, 0)
+s.notes_slide.notes_text_frame.text = ("Band edges computed from the land cells weighted by cos(latitude) (baender.py). 0.5° overlap while training. "
+                                       "Routing in the ONNX graph is a comparison on longitude. Both sets share the edge at 27.6° E. "
+                                       "Experts were trained independently, in parallel on separate GPUs.")
+
 # 11 Fazit
 s = prs.slides.add_slide(LEER); hintergrund(s, DUNKEL)
 text(s, 0.9, 0.7, 11.5, 0.9, "Takeaways", groesse=40, farbe=WEISS, fett=True, schrift=KOPF)
@@ -324,4 +353,12 @@ for i, (kopf, unter) in enumerate([
 text(s, 0.9, 6.75, 11.5, 0.4, "Code: github.com/neuralearthfields/neuralearthfields-team1 (folder moritz/)", groesse=12,
      farbe=RGBColor(0xC9, 0xDE, 0xCF))
 
+# Reihenfolge: Titel, Vorhersagekarten (global, Zoom) als Einstieg, Ergebnisse, Overfitter, Interpolator, Längengrade, Fazit
+ids = prs.slides._sldIdLst; alle = list(ids)
+neu = [0, 8, 9, 1, 2, 3, 4, 5, 6, 7, 10, 11]
+for e in alle: ids.remove(e)
+for i in neu: ids.append(alle[i])
+for n, sl in enumerate(prs.slides, start=1):
+    if n not in (1, len(prs.slides)):
+        text(sl, 12.0, 7.0, 0.8, 0.35, str(n), groesse=10, farbe=GRAU, ausrichtung=PP_ALIGN.RIGHT)
 prs.save("team1_nef.pptx"); print("ok")
