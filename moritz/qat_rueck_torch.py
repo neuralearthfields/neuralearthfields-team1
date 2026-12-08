@@ -35,6 +35,7 @@ def main():
     ap.add_argument("--daten", required=True, help="npz with lon, lat (float32), y")
     ap.add_argument("--bits", required=True, help="bits for layers 1..L-1, e.g. 8,7,7,7,7,7,7,7")
     ap.add_argument("--w0", type=float, default=300.0)
+    ap.add_argument("--skalen", action="store_true", help="train the column scales of all quantised layers in the L-BFGS finish (codes fixed)")
     ap.add_argument("--ste_letzte", action="store_true", help="in the last stage, train the quantised layer itself through fake quantisation")
     ap.add_argument("--polieren", action="store_true", help="first run only the L-BFGS finish on the loaded state (layers >= start float)")
     ap.add_argument("--bis", type=int, default=0, help="last layer to quantise (0 = all); later layers stay float, e.g. 7 keeps the output layer float")
@@ -77,10 +78,14 @@ def main():
     Wq = [None] * L  # frozen quantised matrices
     S = [None] * L
     K = [None] * L
-    for j in range(1, a.start):  # already quantised in --init
+    for j in range(1, a.start):  # already quantised in --init (saved codes and scales win over recomputation)
         q = 2 ** (bits[j] - 1) - 1
-        S[j] = W[j].abs().amax(0, keepdim=True) / q
-        K[j] = torch.clamp(torch.round(W[j] / S[j]), -q, q)
+        if f"{j}_k" in z.files and f"{j}_s" in z.files and z[f"{j}_k"].shape == tuple(W[j].shape):
+            S[j] = torch.tensor(z[f"{j}_s"], dtype=torch.float32, device=dev).reshape(1, -1)
+            K[j] = torch.tensor(z[f"{j}_k"], dtype=torch.float32, device=dev)
+        else:
+            S[j] = W[j].abs().amax(0, keepdim=True) / q
+            K[j] = torch.clamp(torch.round(W[j] / S[j]), -q, q)
         Wq[j] = K[j] * S[j]
     print(a.name, "Schichten", [tuple(w.shape) for w in W], "bits", bits, torch.cuda.get_device_name(0), flush=True)
 
@@ -97,7 +102,7 @@ def main():
         return w + (torch.clamp(torch.round(w / S[i]), -q, q) * S[i] - w).detach()
 
     def aktuell(Wt, bt):
-        return [fq(j, Wt[j]) if j == ste["j"] else (Wq[j] if Wq[j] is not None else Wt[j]) for j in range(L)], bt
+        return [fq(j, Wt[j]) if j == ste["j"] else (K[j] * S[j] if Wq[j] is not None else Wt[j]) for j in range(L)], bt
 
     @torch.no_grad()
     def codes_aus(Wt, j):
@@ -117,6 +122,13 @@ def main():
             out.append(wahr - lg.max(1).values)
         return torch.cat(out)
 
+    def lade_codes(zb):
+        for j in range(1, L):
+            if Wq[j] is not None and f"{j}_s" in zb.files:
+                S[j] = torch.tensor(zb[f"{j}_s"], dtype=torch.float32, device=dev).reshape(1, -1)
+                K[j] = torch.tensor(zb[f"{j}_k"], dtype=torch.float32, device=dev)
+                Wq[j] = K[j] * S[j]
+
     def sichere(Wt, bt, tag, info):
         if ste["j"] is not None:  # codes of the STE layer follow its current weights
             codes_aus(Wt, ste["j"])
@@ -125,7 +137,7 @@ def main():
             o[f"{j}_W"] = Wt[j].detach().cpu().numpy()
             o[f"{j}_b"] = bt[j].detach().cpu().numpy()
             if Wq[j] is not None:
-                o[f"{j}_s"] = S[j].cpu().numpy().astype(np.float32)
+                o[f"{j}_s"] = S[j].detach().cpu().numpy().astype(np.float32)
                 o[f"{j}_k"] = K[j].cpu().numpy().astype(np.int32)
         np.savez(aus / f"{tag}.npz", **o)
         bj = [bits[j] if Wq[j] is not None or j == 0 else 32 for j in range(L)]
@@ -136,7 +148,10 @@ def main():
         Tolerances 0 (the float32 sum over ~1e5 points otherwise ends every step at once); the layer-0 bias is
         left out (it is multiplied by w0, its curvature would wreck the step scaling). If a round changes nothing,
         the optimizer is rebuilt; if that stalls again, a short Adam burst on the hard points shakes it loose."""
-        params = [Wt[i] for i in frei] + bt[1:]
+        skalen = [j for j in range(1, L) if Wq[j] is not None and j != ste["j"]] if a.skalen else []
+        for j in skalen:
+            S[j] = S[j].detach().clone().requires_grad_(True)
+        params = [Wt[i] for i in frei] + bt[1:] + [S[j] for j in skalen]
         neu = lambda: torch.optim.LBFGS(params, lr=1.0, max_iter=20, history_size=20, line_search_fn="strong_wolfe",
                                         tolerance_grad=0.0, tolerance_change=0.0)
         opt = neu()
@@ -192,6 +207,8 @@ def main():
                     gesamt = gesamt + loss.detach()
                 return gesamt
             opt.step(closure)
+        for j in skalen:
+            S[j] = S[j].detach()
         return bestes
 
     if a.polieren:  # finisher only, on the loaded state: layers start..L-1 float and trainable
@@ -203,6 +220,7 @@ def main():
         zb = np.load(aus / f"{a.name}_P.npz")
         W = [torch.tensor(zb[f"{i}_W"], dtype=torch.float32, device=dev) for i in range(L)]
         b = [torch.tensor(zb[f"{i}_b"], dtype=torch.float32, device=dev) for i in range(L)]
+        lade_codes(zb)
 
     letzte = a.bis or (L - 1)
     for j in range(a.start, letzte + 1):
@@ -277,6 +295,7 @@ def main():
         zb = np.load(aus / f"{tag}.npz")
         W = [torch.tensor(zb[f"{i}_W"], dtype=torch.float32, device=dev) for i in range(L)]
         b = [torch.tensor(zb[f"{i}_b"], dtype=torch.float32, device=dev) for i in range(L)]
+        lade_codes(zb)
 
 
 if __name__ == "__main__":
