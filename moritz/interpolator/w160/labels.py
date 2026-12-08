@@ -24,7 +24,8 @@ f.eval()
 t = pq.read_table("aef_index.parquet", columns=["path", "year", "utm_zone"]).to_pydict()
 jr = np.array(t["year"]) == 2021; pfad = np.array(t["path"])[jr]; zone = np.array(t["utm_zone"])[jr]
 TF = {z: Transformer.from_crs(4326, (32600 if z[-1] == "N" else 32700) + int(z[:-1]), always_xy=True) for z in np.unique(zone)}
-sel = np.array_split(np.arange(len(pfad)), NTASK)[TASK]  # zusammenhängend: Nachbarkacheln in derselben Aufgabe
+alle = np.load("w160/schwer_cogs.npy") if os.environ.get("NUR_SCHWER") else np.arange(len(pfad))  # optional nur gemischte COGs
+sel = np.array_split(alle, NTASK)[TASK]  # zusammenhängend: Nachbarkacheln in derselben Aufgabe
 if os.environ.get("NTEST"): sel = sel[:int(os.environ["NTEST"])]; fo = "w160/test_lab.npz"
 def lade(c):
     p = pfad[c].replace("s3://", "/vsis3/"); err = None
