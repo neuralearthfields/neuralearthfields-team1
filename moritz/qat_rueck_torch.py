@@ -117,7 +117,6 @@ def main():
     def abschluss(Wt, bt, frei, tag):
         """Full-batch L-BFGS on a squared hinge: only points with margin < hinge + 0.5 enter the backward pass."""
         params = [Wt[i] for i in frei] + bt
-        opt = torch.optim.LBFGS(params, lr=1.0, max_iter=20, history_size=20, line_search_fn="strong_wolfe")
         bestes = None
         ohne = 0
         for r in range(max(a.lbfgs, a.lbfgs_max)):
@@ -137,6 +136,7 @@ def main():
             if E == 0 and unter == 0:
                 break
             Xa, ya = X[aktiv], y[aktiv]
+            opt = torch.optim.LBFGS(params, lr=1.0, max_iter=20, history_size=20, line_search_fn="strong_wolfe")  # fresh each round
 
             def closure():
                 opt.zero_grad(set_to_none=True)
@@ -144,7 +144,8 @@ def main():
                 lg = vorwaerts(Ws, bs, Xa)
                 wahr = lg.gather(1, ya[:, None])[:, 0]
                 andere = lg.scatter(1, ya[:, None], -1e9).max(1).values
-                loss = torch.clamp(torch.relu(a.hinge - (wahr - andere)), max=a.hinge_kappe).pow(2).sum()
+                # smooth linear hinge: every violator pulls with weight ~1, hopeless points do not dominate
+                loss = torch.nn.functional.softplus(a.hinge - (wahr - andere), beta=10.0).sum()
                 loss.backward()
                 return loss
             opt.step(closure)
