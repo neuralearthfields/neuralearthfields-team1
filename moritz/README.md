@@ -12,6 +12,7 @@ JAX training code for coordinate-only land-cover networks (lon/lat → 11 WorldC
 - `run_ensemble.sh` – recipe of the 4-member ensemble (train members, export one ONNX).
 - `run_overfit.sh` – recipes for the Most Efficient Overfitter (memorising sine MLPs, w0 300).
 - `compress_onnx.py` – shrink a submission (fp16 except first N layers, or dynamic int8) and re-check E.
+- `slim_onnx.py` – lossless renaming + float16 biases (except the first layer) on a finished submission, re-checks logits/E.
 - `score_notebook.py` – scores ONNX submissions exactly like the starter notebook (P, E, P + E², test accuracy).
 - `run_sin300k.sh` – recipe of the submitted sine model (depth 8, ~300k parameters, w0 60, SOAP 60k steps, τ 3).
 
