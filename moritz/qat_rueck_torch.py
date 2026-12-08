@@ -35,6 +35,7 @@ def main():
     ap.add_argument("--daten", required=True, help="npz with lon, lat (float32), y")
     ap.add_argument("--bits", required=True, help="bits for layers 1..L-1, e.g. 8,7,7,7,7,7,7,7")
     ap.add_argument("--w0", type=float, default=300.0)
+    ap.add_argument("--bis", type=int, default=0, help="last layer to quantise (0 = all); later layers stay float, e.g. 7 keeps the output layer float")
     ap.add_argument("--start", type=int, default=1, help="first layer to quantise (earlier ones must be quantised in --init)")
     ap.add_argument("--lr1", type=float, default=2e-6)
     ap.add_argument("--lr", type=float, default=1e-6)
@@ -150,7 +151,8 @@ def main():
             opt.step(closure)
         return bestes
 
-    for j in range(a.start, L):
+    letzte = a.bis or (L - 1)
+    for j in range(a.start, letzte + 1):
         q = 2 ** (bits[j] - 1) - 1
         S[j] = W[j].abs().amax(0, keepdim=True) / q
         K[j] = torch.clamp(torch.round(W[j] / S[j]), -q, q)
