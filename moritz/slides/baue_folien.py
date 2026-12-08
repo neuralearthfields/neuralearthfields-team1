@@ -1,3 +1,4 @@
+import math
 """Folien Team 1, NEF-Hackathon (python-pptx, 16:9)."""
 from pptx import Presentation
 from pptx.util import Inches, Pt
@@ -258,6 +259,24 @@ KLASSEN = [("Tree cover", "006400"), ("Shrubland", "ffbb22"), ("Grassland", "fff
            ("Bare / sparse", "b4b4b4"), ("Snow / ice", "f0f0f0"), ("Water", "0064c8"), ("Herb. wetland", "0096a0"), ("Mangroves", "00cf75"), ("Moss / lichen", "fae6a0")]
 
 
+def ort(s, x0, y0, w, h, fx, fy, name, gross=True):
+    """Markiert einen Ort (fx, fy = Bruchteile von Breite/Höhe des Bildes) mit Punkt und Beschriftung."""
+    d = 0.16 if gross else 0.11
+    px, py = x0 + fx * w, y0 + fy * h
+    c = s.shapes.add_shape(MSO_SHAPE.OVAL, Inches(px - d / 2), Inches(py - d / 2), Inches(d), Inches(d))
+    c.fill.solid(); c.fill.fore_color.rgb = WEISS; c.line.color.rgb = RGBColor(0x11, 0x11, 0x11); c.line.width = Pt(2 if gross else 1.25)
+    bw = 0.5 if gross else 0.62
+    lx = px + d / 2 + 0.03 if fx < 0.75 else px - d / 2 - 0.03 - bw
+    tb = s.shapes.add_textbox(Inches(lx), Inches(py - 0.16), Inches(bw), Inches(0.3)); tf = tb.text_frame
+    tf.margin_left = tf.margin_right = Inches(0.04); tf.margin_top = tf.margin_bottom = 0
+    tb.fill.solid(); tb.fill.fore_color.rgb = WEISS
+    r = tf.paragraphs[0].add_run(); r.text = name; r.font.size = Pt(12 if gross else 10); r.font.bold = gross
+    r.font.name = KOERPER; r.font.color.rgb = RGBColor(0x11, 0x11, 0x11)
+
+
+ORTE = [(50.7374, 7.0982, "Bonn", True), (50.9375, 6.9603, "Cologne", False), (50.3569, 7.5890, "Koblenz", False)]
+
+
 def legende(s, x, y, spalten=6, bw=2.0):
     for i, (n, h) in enumerate(KLASSEN):
         xx = x + (i % spalten) * bw; yy = y + (i // spalten) * 0.32
@@ -268,6 +287,7 @@ def legende(s, x, y, spalten=6, bw=2.0):
 
 s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "genau-5 predictions: the whole land surface")
 s.shapes.add_picture("karten/global_genau-5.png", Inches(0.6), Inches(1.35), width=Inches(12.1))
+ort(s, 0.6, 1.35, 12.1, 12.1 / 2.5, (7.0982 + 180) / 360, (84 - 50.7374) / 144, "Bonn")
 legende(s, 0.9, 6.25)
 fuss(s, 9)
 s.notes_slide.notes_text_frame.text = "Predicted class on a 0.2° grid over land, computed with the submitted ONNX file (input only lon, lat)."
@@ -278,6 +298,9 @@ for i, (bild, kopf, unter) in enumerate([("karten/bonn_labels.png", "5 km traini
                                          ("karten/bonn_genau-5.png", "genau-5 (interpolator)", "Rhine, cities and fields from the AlphaEarth teacher")]):
     x = 0.6 + i * 4.1
     s.shapes.add_picture(bild, Inches(x), Inches(1.45), width=Inches(3.9))
+    bh = 3.9 / (1.4 * math.cos(math.radians(50.65)) / 0.7)
+    for lat, lon, name, gross in ORTE:
+        ort(s, x, 1.45, 3.9, bh, (lon - 6.4) / 1.4, (51.0 - lat) / 0.7, name, gross)
     text(s, x, 4.65, 3.9, 0.4, kopf, groesse=16, farbe=DUNKEL, fett=True, schrift=KOPF)
     text(s, x, 5.05, 3.9, 0.7, unter, groesse=13, farbe=GRAU, kursiv=True)
 legende(s, 0.9, 6.0)
