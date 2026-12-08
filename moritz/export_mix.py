@@ -1,6 +1,6 @@
 """ONNX export of a float sine MLP with per-layer mixed precision (result of mixpraez.py) + E check.
 
-Formats per weight matrix: f32 (plain), f<M> (rounded to M mantissa bits; distinct values in a per-layer
+Formats per weight matrix: f32 (plain), h16 (float16 + Cast), f<M> (rounded to M mantissa bits; distinct values in a per-layer
 codebook, codes bit-packed in uint32 words and looked up with Gather), i<b> (symmetric b-bit integers per
 output column, bit-packed, times a float32 scale per column). The first layer is always f32.
 
@@ -74,6 +74,9 @@ def baue(params, cfg, w0):
         fmt = cfg[j]
         if fmt == "f32":
             wn = c(f"W{j}", W)
+        elif fmt == "h16":  # float16 initializer, cast back to float32 (no codebook)
+            c(f"W{j}h", W.astype(np.float16))
+            wn = n("Cast", [f"W{j}h"], [f"W{j}"], to=TensorProto.FLOAT)
         else:
             k, bits, buch, s = codes_fuer(W, fmt)
             words = packe_dicht(k.ravel().astype(np.int64), bits)
