@@ -8,19 +8,22 @@ for k, v in dict(stufen=15, n0=16, F=2, log2T=25, breite=128, batch=1 << 19, ant
                  stunden=4.0, bericht=1500, seed=0, nkach=0).items():
     ap.add_argument("--" + k, type=type(v), default=v)
 ap.add_argument("--name", default="g1"); ap.add_argument("--art", default="hash", choices=["hash", "mlp"])
+ap.add_argument("--flaeche", type=int, default=0)  # 1: x = (lon·cos(lat) + 180)/360 (flächentreu, weniger leere Zellen)
+ap.add_argument("--gew_nur_cos", type=int, default=0)  # 1: Kacheln nur nach Fläche ziehen (nicht nach Füllgrad)
 ap.add_argument("--mlp_breite", type=int, default=2048); ap.add_argument("--mlp_tiefe", type=int, default=6)
 ap.add_argument("--nfreq", type=int, default=512); ap.add_argument("--lmin_km", type=float, default=0.3); ap.add_argument("--lmax_km", type=float, default=8000.0)
 P1, P2 = 73856093, 19349663
 class Gitter(nn.Module):
-    def __init__(self, stufen, n0, F, log2T, breite, halb=False):
-        super().__init__(); self.meta = []; T = 1 << log2T; tabs = []; self.halb = halb
+    def __init__(self, stufen, n0, F, log2T, breite, halb=False, flaeche=False):
+        super().__init__(); self.meta = []; T = 1 << log2T; tabs = []; self.halb = halb; self.flaeche = flaeche
         for l in range(stufen):
             N = n0 << l; dicht = (N + 1) * (N // 2 + 1) <= 1.01 * T; rows = (N + 1) * (N // 2 + 1) if dicht else T
             self.meta.append((N, dicht, rows)); tabs.append(nn.Parameter(torch.empty(rows, F).uniform_(-1e-4, 1e-4)))
         self.tabs = nn.ParameterList(tabs)
         self.mlp = nn.Sequential(nn.Linear(stufen * F, breite), nn.ReLU(), nn.Linear(breite, breite), nn.ReLU(), nn.Linear(breite, 11))
     def forward(self, coords):
-        x = ((coords[:, 0] + 180.0) / 360.0).clamp(0.0, 0.9999999); y = ((coords[:, 1] + 90.0) / 360.0).clamp(0.0, 0.4999999)
+        lon = coords[:, 0] * torch.cos(coords[:, 1] * (math.pi / 180.0)) if self.flaeche else coords[:, 0]
+        x = ((lon + 180.0) / 360.0).clamp(0.0, 0.9999999); y = ((coords[:, 1] + 90.0) / 360.0).clamp(0.0, 0.4999999)
         feats = []
         for (N, dicht, rows), tab in zip(self.meta, self.tabs):
             sx, sy = x * N, y * N; fx, fy = sx.floor(), sy.floor()
@@ -60,6 +63,8 @@ if __name__ == "__main__":
     for i in range(0, len(key), 8192): Lg[i:i + 8192] = torch.from_numpy(np.ascontiguousarray(L[i:i + 8192])).to(dev)
     cy = torch.tensor(key[:, 0], device=dev, dtype=torch.float64); cx = torch.tensor(key[:, 1], device=dev, dtype=torch.float64)
     latm = (key[:, 0] + 0.5) * K * ZE - 90; gew = torch.tensor(nval * np.cos(np.deg2rad(latm)), device=dev, dtype=torch.float32)
+    gew_q = gew  # Prüfstichprobe immer mit den alten Gewichten (vergleichbar zwischen Läufen)
+    if a.gew_nur_cos: gew = torch.tensor(np.cos(np.deg2rad(latm)) * (nval > 0), device=dev, dtype=torch.float32)
     tr = np.load("../data/train_5km.npz"); Xe = torch.tensor(np.c_[tr["lon"], tr["lat"]].astype(np.float32), device=dev); Ye = torch.tensor(tr["y"].astype(np.int64), device=dev)
     import pyarrow.parquet as pq, pyarrow.compute as pc
     C = np.array([10,20,30,40,50,60,70,80,90,95,100]); tt = pq.read_table("../data/offiziell/worldcover_test.parquet")
@@ -67,7 +72,7 @@ if __name__ == "__main__":
     yo = torch.tensor(np.searchsorted(C, tt["worldcover"].to_numpy()), device=dev)
     te = np.load("../data/test_1km_stichprobe.npz"); n1 = 1000000
     X1 = torch.tensor(np.c_[te["lon"][:n1], te["lat"][:n1]].astype(np.float32), device=dev); y1 = torch.tensor(te["y"][:n1].astype(np.int64), device=dev)
-    m = (Gitter(a.stufen, a.n0, a.F, a.log2T, a.breite) if a.art == "hash" else Fourier(a.nfreq, a.lmin_km, a.lmax_km, a.mlp_breite, a.mlp_tiefe, a.seed)).to(dev)
+    m = (Gitter(a.stufen, a.n0, a.F, a.log2T, a.breite, flaeche=bool(a.flaeche)) if a.art == "hash" else Fourier(a.nfreq, a.lmin_km, a.lmax_km, a.mlp_breite, a.mlp_tiefe, a.seed)).to(dev)
     nP = sum(p.numel() for p in m.parameters())
     print(a.name, "Kacheln", len(key), "gültige Zellen %.2f Mrd." % (nval.sum() / 1e9), "Parameter %.1f Mio." % (nP / 1e6), "(fp16 %.0f MB)" % (nP * 2 / 1e6),
           "Art", a.art, "geladen %.0f s" % (time.time() - t0), flush=True)
@@ -77,7 +82,7 @@ if __name__ == "__main__":
     @torch.no_grad()
     def acc(X, y): return float(torch.cat([m(X[i:i + (1 << 18)]).argmax(1) for i in range(0, len(X), 1 << 18)]).eq(y).float().mean())
     gq = torch.Generator(device=dev).manual_seed(123); nq = 500000
-    qi = torch.multinomial(gew, nq, replacement=True, generator=gq); qr = torch.randint(K, (nq,), device=dev, generator=gq); qc = torch.randint(K, (nq,), device=dev, generator=gq)
+    qi = torch.multinomial(gew_q, nq, replacement=True, generator=gq); qr = torch.randint(K, (nq,), device=dev, generator=gq); qc = torch.randint(K, (nq,), device=dev, generator=gq)
     ql = Lg[qi, qr, qc].long(); qok = ql != 255
     XQ = torch.stack([(cx[qi] * K + qc + 0.5) * ZE - 180.0, (cy[qi] * K + qr + 0.5) * ZE - 90.0], 1).float()[qok]; YQ = ql[qok]
     def stapel():

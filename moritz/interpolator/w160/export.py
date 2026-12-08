@@ -5,7 +5,7 @@ import json, os, sys, zipfile, numpy as np, torch, onnxruntime as ort
 sys.path.insert(0, "w160"); from gitter import Gitter, Fourier
 stamm, ziel = sys.argv[1], sys.argv[2]; r = json.load(open(stamm + ".json"))
 art = r.get("art", "hash")
-m = Gitter(r["stufen"], r["n0"], r["F"], r["log2T"], r["breite"], halb=True) if art == "hash" else Fourier(r["nfreq"], r["lmin_km"], r["lmax_km"], r["mlp_breite"], r["mlp_tiefe"], r["seed"])
+m = Gitter(r["stufen"], r["n0"], r["F"], r["log2T"], r["breite"], halb=True, flaeche=bool(r.get("flaeche", 0))) if art == "hash" else Fourier(r["nfreq"], r["lmin_km"], r["lmax_km"], r["mlp_breite"], r["mlp_tiefe"], r["seed"])
 sd = torch.load(stamm + ".pt", map_location="cpu"); m.load_state_dict(sd); m.eval()
 if art == "hash":
     for i in range(len(m.tabs)): m.tabs[i] = torch.nn.Parameter(m.tabs[i].data.half(), requires_grad=False)
@@ -24,7 +24,7 @@ te = np.load("../data/test_1km_stichprobe.npz"); n1 = 1000000; X1 = np.c_[te["lo
 po, p1 = lauf(Xo), lauf(X1)
 with torch.no_grad(): qo = m(torch.tensor(Xo)).argmax(1).numpy(); q1 = np.concatenate([m(torch.tensor(X1[i:i + 262144])).argmax(1).numpy() for i in range(0, n1, 262144)])
 if art == "hash":  # Vergleich mit den fp32-Tabellen (Verlust durch fp16)
-    m32 = Gitter(r["stufen"], r["n0"], r["F"], r["log2T"], r["breite"]); m32.load_state_dict(sd); m32.eval()
+    m32 = Gitter(r["stufen"], r["n0"], r["F"], r["log2T"], r["breite"], flaeche=bool(r.get("flaeche", 0))); m32.load_state_dict(sd); m32.eval()
     with torch.no_grad(): f1 = np.concatenate([m32(torch.tensor(X1[i:i + 262144])).argmax(1).numpy() for i in range(0, n1, 262144)]); fo = m32(torch.tensor(Xo)).argmax(1).numpy()
     print("fp32: offiziell %.2f, 1km %.2f | fp16: offiziell %.2f, 1km %.2f" % ((fo == yo).mean() * 100, (f1 == te["y"][:n1]).mean() * 100, (qo == yo).mean() * 100, (q1 == te["y"][:n1]).mean() * 100), flush=True)
 out = {"modell": stamm, "test_offiziell_onnx": round(float((po == yo).mean()) * 100, 2), "1km_1M_onnx": round(float((p1 == te["y"][:n1]).mean()) * 100, 2),
