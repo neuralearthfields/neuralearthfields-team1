@@ -35,6 +35,7 @@ def main():
     ap.add_argument("--daten", required=True, help="npz with lon, lat (float32), y")
     ap.add_argument("--bits", required=True, help="bits for layers 1..L-1, e.g. 8,7,7,7,7,7,7,7")
     ap.add_argument("--w0", type=float, default=300.0)
+    ap.add_argument("--polieren", action="store_true", help="first run only the L-BFGS finish on the loaded state (layers >= start float)")
     ap.add_argument("--bis", type=int, default=0, help="last layer to quantise (0 = all); later layers stay float, e.g. 7 keeps the output layer float")
     ap.add_argument("--start", type=int, default=1, help="first layer to quantise (earlier ones must be quantised in --init)")
     ap.add_argument("--lr1", type=float, default=2e-6)
@@ -116,27 +117,50 @@ def main():
         (aus / f"{tag}.json").write_text(json.dumps(dict(vars(a), bits_j=bj, art="sym", w0=a.w0, **info), indent=1))
 
     def abschluss(Wt, bt, frei, tag):
-        """Full-batch L-BFGS on a squared hinge: only points with margin < hinge + 0.5 enter the backward pass."""
-        params = [Wt[i] for i in frei] + bt
-        opt = torch.optim.LBFGS(params, lr=1.0, max_iter=20, history_size=20, line_search_fn="strong_wolfe")
-        bestes = None
-        ohne = 0
+        """Full-batch L-BFGS on a squared hinge over points with margin < hinge + 0.5.
+        Tolerances 0 (the float32 sum over ~1e5 points otherwise ends every step at once); the layer-0 bias is
+        left out (it is multiplied by w0, its curvature would wreck the step scaling). If a round changes nothing,
+        the optimizer is rebuilt; if that stalls again, a short Adam burst on the hard points shakes it loose."""
+        params = [Wt[i] for i in frei] + bt[1:]
+        neu = lambda: torch.optim.LBFGS(params, lr=1.0, max_iter=20, history_size=20, line_search_fn="strong_wolfe",
+                                        tolerance_grad=0.0, tolerance_change=0.0)
+        opt = neu()
+        bestes, ohne, vorher, stillstand = None, 0, None, 0
         for r in range(max(a.lbfgs, a.lbfgs_max)):
             if r >= a.lbfgs and ohne >= a.lbfgs_geduld:
                 break
             with torch.no_grad():
                 m = margen(Wt, bt)
             aktiv = torch.nonzero(m < a.hinge + 0.5)[:, 0]
-            E, unter = int((m <= 0).sum()), int((m < a.marge_stop).sum())
-            print({"lbfgs": r, "E": E, "unter_stop": unter, "aktiv": int(len(aktiv)), "marge_min": round(float(m.min()), 4)}, flush=True)
+            E, unter, mm = int((m <= 0).sum()), int((m < a.marge_stop).sum()), round(float(m.min()), 4)
+            print({"lbfgs": r, "E": E, "unter_stop": unter, "aktiv": int(len(aktiv)), "marge_min": mm}, flush=True)
             if bestes is None or (E, unter) < bestes:
-                bestes = (E, unter)
-                ohne = 0
+                bestes, ohne = (E, unter), 0
                 sichere(Wt, bt, tag, {"E": E, "lbfgs": r})
             else:
                 ohne += 1
             if E == 0 and unter == 0:
                 break
+            if (E, unter, mm) == vorher:
+                stillstand += 1
+                if stillstand == 1:
+                    opt = neu()
+                else:  # Adam burst on 50 % hard points, then a fresh L-BFGS
+                    hart = torch.nonzero(m < a.marge)[:, 0]
+                    ad = torch.optim.Adam(params, lr=5e-7)
+                    for _ in range(300):
+                        idx = torch.cat([torch.randint(0, N, (a.batch // 2,), device=dev),
+                                         hart[torch.randint(0, len(hart), (a.batch // 2,), device=dev)]])
+                        Ws, bs = aktuell(Wt, bt)
+                        loss = torch.nn.functional.cross_entropy(vorwaerts(Ws, bs, X[idx]), y[idx])
+                        ad.zero_grad(set_to_none=True)
+                        loss.backward()
+                        ad.step()
+                    opt, stillstand = neu(), 0
+                    print({"adam_schub": r}, flush=True)
+            else:
+                stillstand = 0
+            vorher = (E, unter, mm)
             Xa, ya = X[aktiv], y[aktiv]
 
             def closure():
@@ -145,11 +169,21 @@ def main():
                 lg = vorwaerts(Ws, bs, Xa)
                 wahr = lg.gather(1, ya[:, None])[:, 0]
                 andere = lg.scatter(1, ya[:, None], -1e9).max(1).values
-                loss = torch.relu(a.hinge - (wahr - andere)).pow(2).sum()  # squared hinge (worked best: 23.8k -> 3.7k)
+                loss = torch.relu(a.hinge - (wahr - andere)).pow(2).sum()
                 loss.backward()
                 return loss
             opt.step(closure)
         return bestes
+
+    if a.polieren:  # finisher only, on the loaded state: layers start..L-1 float and trainable
+        frei = list(range(a.start, L))
+        Wt = [w.clone().requires_grad_(i in frei) for i, w in enumerate(W)]
+        bt = [v.clone().requires_grad_(True) for v in b]
+        r = abschluss(Wt, bt, frei, f"{a.name}_P")
+        print(f"{a.name}_P E {r[0]}", flush=True)
+        zb = np.load(aus / f"{a.name}_P.npz")
+        W = [torch.tensor(zb[f"{i}_W"], dtype=torch.float32, device=dev) for i in range(L)]
+        b = [torch.tensor(zb[f"{i}_b"], dtype=torch.float32, device=dev) for i in range(L)]
 
     letzte = a.bis or (L - 1)
     for j in range(a.start, letzte + 1):
