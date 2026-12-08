@@ -21,13 +21,13 @@ class Gitter(nn.Module):
         for l in range(stufen):
             N = n0 << l; dicht = (N + 1) * (N // 2 + 1) <= 1.01 * T; rows = (N + 1) * (N // 2 + 1) if dicht else T
             self.meta.append((N, dicht, rows)); tabs.append(nn.Parameter(torch.empty(rows, F).uniform_(-1e-4, 1e-4)))
-        self.tabs = nn.ParameterList(tabs)
+        self.tabs = nn.ParameterList(tabs); self.skalen = None  # bei int8-Export: Liste von Skalen je Tabelle
         self.mlp = nn.Sequential(nn.Linear(stufen * F, breite), nn.ReLU(), nn.Linear(breite, breite), nn.ReLU(), nn.Linear(breite, 11))
     def forward(self, coords):
         lon = coords[:, 0] * torch.cos(coords[:, 1] * (math.pi / 180.0)) if self.flaeche else coords[:, 0]
         x = ((lon + 180.0) / 360.0).clamp(0.0, 0.9999999); y = ((coords[:, 1] + 90.0) / 360.0).clamp(0.0, 0.4999999)
         feats = []
-        for (N, dicht, rows), tab in zip(self.meta, self.tabs):
+        for l, ((N, dicht, rows), tab) in enumerate(zip(self.meta, self.tabs)):
             sx, sy = x * N, y * N; fx, fy = sx.floor(), sy.floor()
             wx, wy = (sx - fx).unsqueeze(1), (sy - fy).unsqueeze(1); ix, iy = fx.long(), fy.long(); f = 0
             for dx in (0, 1):
@@ -35,7 +35,9 @@ class Gitter(nn.Module):
                     jx, jy = ix + dx, iy + dy
                     row = jy * (N + 1) + jx if dicht else (jx * P1 + jy * P2) % rows
                     w = (wx if dx else 1 - wx) * (wy if dy else 1 - wy); t = tab[row]
-                    f = f + w * (t.float() if self.halb else t)
+                    if self.skalen is not None: t = t.float() * self.skalen[l]
+                    elif self.halb: t = t.float()
+                    f = f + w * t
             feats.append(f)
         return self.mlp(torch.cat(feats, 1))
 class Fourier(nn.Module):

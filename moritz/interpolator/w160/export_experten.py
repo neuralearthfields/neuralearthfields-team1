@@ -4,7 +4,8 @@ Prüft onnxruntime gegen PyTorch (fp16-Tabellen) am offiziellen Test und an 1 Mi
 Aufruf (aus <WS nef>/emb): python w160/export_experten.py <ziel_ordner> <stamm1> <stamm2> ..."""
 import json, os, sys, zipfile, numpy as np, torch, onnx, onnxruntime as ort
 sys.path.insert(0, "w160"); from gitter import Gitter
-ziel, staemme = sys.argv[1], sys.argv[2:]
+args = [x for x in sys.argv[1:] if not x.startswith("--")]; INT8 = "--int8" in sys.argv
+ziel, staemme = args[0], args[1:]
 class Experten(torch.nn.Module):
     def __init__(self, netze, grenzen):
         super().__init__(); self.netze = torch.nn.ModuleList(netze); self.grenzen = grenzen
@@ -19,7 +20,14 @@ netze, grenzen = [], []
 for st in staemme:
     r = json.load(open(st + ".json")); m = Gitter(r["stufen"], r["n0"], r["F"], r["log2T"], r["breite"], halb=True, flaeche=bool(r.get("flaeche", 0)))
     m.load_state_dict(torch.load(st + ".pt", map_location="cpu"))
-    for i in range(len(m.tabs)): m.tabs[i] = torch.nn.Parameter(m.tabs[i].data.half(), requires_grad=False)
+    if INT8:  # je Tabelle eine Skala, Werte als int8 (halbe Größe gegenüber fp16, getestet: −0,06 Punkte)
+        sk = []
+        for i in range(len(m.tabs)):
+            w = m.tabs[i].data; s_ = (w.abs().amax().clamp(min=1e-12) / 127.0).float()
+            m.tabs[i] = torch.nn.Parameter(torch.round(w / s_).clamp(-127, 127).to(torch.int8), requires_grad=False); sk.append(torch.nn.Parameter(s_.reshape(1), requires_grad=False))
+        m.skalen = torch.nn.ParameterList(sk)
+    else:
+        for i in range(len(m.tabs)): m.tabs[i] = torch.nn.Parameter(m.tabs[i].data.half(), requires_grad=False)
     netze.append(m.eval()); grenzen.append((r.get("lon_min", -180.0), r.get("lon_max", 180.0))); print(st, grenzen[-1], flush=True)
 M = Experten(netze, grenzen).eval(); os.makedirs(ziel, exist_ok=True)
 roh = os.path.join(ziel, "roh"); os.makedirs(roh, exist_ok=True)
