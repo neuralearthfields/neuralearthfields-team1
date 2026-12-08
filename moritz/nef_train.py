@@ -159,6 +159,7 @@ def main():
     ap.add_argument("--weich", type=int, default=0,
                     help="weiche Ziele: Klassenverteilung der K nächsten Trainingspunkte (inkl. Punkt selbst), 0 = aus")
     ap.add_argument("--alpha", type=float, default=1.0, help="Anteil der Nachbarverteilung am Ziel (Rest: eigenes Label)")
+    ap.add_argument("--init", default="", help="Startgewichte aus einer .npz (Schlüssel <i>_W, <i>_b), z. B. nach Pruning")
     ap.add_argument("--name", default="")
     a = ap.parse_args()
 
@@ -191,6 +192,12 @@ def main():
         print("weiche Ziele: K", a.weich, "alpha", a.alpha, "Anteil Punkte mit eigenem Label < 1:", float((Q[np.arange(N), ytr] < 1).mean()), flush=True)
     fwd = make_forward(a.act, w0, a.snake_a, a.eingang, a.L)
     params = init_params(jax.random.PRNGKey(a.seed), a.act, a.tiefe, w, w0, d_in)
+    if a.init:
+        z0 = np.load(a.init)
+        neu = [{"W": jnp.asarray(z0[f"{i}_W"], DT), "b": jnp.asarray(z0[f"{i}_b"], DT)} for i in range(len(params))]
+        assert all(n["W"].shape == o["W"].shape and n["b"].shape == o["b"].shape for n, o in zip(neu, params)), "Formen passen nicht"
+        params = neu
+        print("Startgewichte aus", a.init, flush=True)
     assert sum(p.size for p in jax.tree_util.tree_leaves(params)) == P
 
     def ce(params, X, y):
