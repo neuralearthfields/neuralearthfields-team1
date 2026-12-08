@@ -35,6 +35,7 @@ def main():
     ap.add_argument("--daten", required=True, help="npz with lon, lat (float32), y")
     ap.add_argument("--bits", required=True, help="bits for layers 1..L-1, e.g. 8,7,7,7,7,7,7,7")
     ap.add_argument("--w0", type=float, default=300.0)
+    ap.add_argument("--skalen16", action="store_true", help="round the loaded column scales to float16 (for --halb export)")
     ap.add_argument("--skalen", action="store_true", help="train the column scales of all quantised layers in the L-BFGS finish (codes fixed)")
     ap.add_argument("--ste_letzte", action="store_true", help="in the last stage, train the quantised layer itself through fake quantisation")
     ap.add_argument("--polieren", action="store_true", help="first run only the L-BFGS finish on the loaded state (layers >= start float)")
@@ -82,6 +83,8 @@ def main():
         q = 2 ** (bits[j] - 1) - 1
         if f"{j}_k" in z.files and f"{j}_s" in z.files and z[f"{j}_k"].shape == tuple(W[j].shape):
             S[j] = torch.tensor(z[f"{j}_s"], dtype=torch.float32, device=dev).reshape(1, -1)
+            if a.skalen16:  # scales as they will be stored (float16), then repaired by the finish
+                S[j] = S[j].half().float()
             K[j] = torch.tensor(z[f"{j}_k"], dtype=torch.float32, device=dev)
         else:
             S[j] = W[j].abs().amax(0, keepdim=True) / q
