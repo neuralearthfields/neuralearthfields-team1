@@ -101,9 +101,9 @@ s.notes_slide.notes_text_frame.text = ("One network family (coordinate MLPs) for
 # 2 Ergebnisse auf einen Blick
 s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Two awards, two very different networks")
 for x, kopf, zahl, unter, rest in [
-    (0.6, "Most Efficient Overfitter", "1.81 MB", "E = 0 on all 5,504,940 points, pure sine MLP",
-     ["1.75 M weights, depth 8, w0 = 300", "int8 / int9 layers, first layer float32", "S = size in MB + E² = 1.81"]),
-    (6.9, "Overparameterized Interpolator", "83.1 %", "held-out accuracy, input only (lon, lat)",
+    (0.6, "Most Efficient Overfitter", "1.78 MB", "E = 0 on all 5,504,940 points, pure sine MLP · rank 4",
+     ["1.75 M weights, depth 8, w0 = 300", "int7 / int8 / int9 layers, first layer float32", "S = size in MB + E² = 1.78"]),
+    (6.9, "Overparameterized Interpolator", "83.1 %", "held-out accuracy, input only (lon, lat) · rank 3",
      ["student of an AlphaEarth teacher (hash-grid experts)", "coordinate-only MLP ensemble: 73.9 %", "1-nearest neighbour: 69.0 %"])]:
     karte(s, x, 1.55, 5.85, 5.1)
     text(s, x + 0.4, 1.8, 5.1, 0.5, kopf, groesse=20, farbe=MITTEL, fett=True, schrift=KOPF)
@@ -111,7 +111,7 @@ for x, kopf, zahl, unter, rest in [
     text(s, x + 0.4, 3.6, 5.1, 0.5, unter, groesse=15, farbe=GRAU, kursiv=True)
     punkte(s, x + 0.4, 4.3, 5.1, 2.2, rest, groesse=16)
 fuss(s, 2)
-s.notes_slide.notes_text_frame.text = ("Team leaderboard values as of 08:15 (klein-1, genau-5). Check the final leaderboard before the talk.")
+s.notes_slide.notes_text_frame.text = ("Leaderboard 08:35: overfitter klein-2 1.7833 MB (rank 4), interpolator genau-5 83.08 % (rank 3; T4 86.44 %, T2 85.71 %). Check the final leaderboard after 09:00.")
 
 # 3 Interpolator: Plateau
 s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Coordinates alone plateau at about 74 %")
@@ -202,7 +202,7 @@ fuss(s, 6)
 s.notes_slide.notes_text_frame.text = "Since S = MB + E^2, a single error costs as much as a whole megabyte: E = 0 first, then compress."
 
 # 7 Kompression
-s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Compression: 8.99 MB to 1.81 MB without one error")
+s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Compression: 8.99 MB to 1.78 MB without one error")
 tabelle(s, 0.6, 1.5, 8.0, [
     ["Sine MLP (run A: 2.25 M weights), stored as …", "Size", "Errors E"],
     ["float32", "8.99 MB", "0"],
@@ -211,13 +211,14 @@ tabelle(s, 0.6, 1.5, 8.0, [
     ["dynamic int8 (activations quantised too)", "2.28 MB", "2,237,683"],
     ["per-layer mixed precision, int8 + codebooks  (bright-wren)", "3.10 MB", "0"],
     ["matrix 2 float16, rest int8, repaired layer by layer  (calm-ibis)", "2.61 MB", "0"],
-    ["1.75 M base, int8 / int9 in reverse order + repair  (klein-1)", "1.81 MB", "0"]], [5.2, 1.4, 1.4], groesse=14, hervor=[7])
+    ["1.75 M base, int8 / int9 in reverse order + repair  (klein-1)", "1.81 MB", "0"],
+    ["same, one layer int7  (klein-2)", "1.78 MB", "0"]], [5.2, 1.4, 1.4], groesse=14, hervor=[8])
 karte(s, 9.0, 1.5, 3.75, 4.9)
 text(s, 9.3, 1.75, 3.2, 0.4, "Why", groesse=18, farbe=MITTEL, fett=True, schrift=KOPF)
 punkte(s, 9.3, 2.25, 3.2, 4.0, ["First layer stays float32: its weights are multiplied by 300: rounding them moves points by kilometres",
                                  "Later layers tolerate int8 if the following layers are repaired step by step",
                                  "Quantise weights only, compute in float32"], groesse=14)
-text(s, 0.6, 5.35, 8.0, 1.2, ["Entropy of the int8 codes is 7.3 bit per weight, so a real entropy coder could still save ~8 %, "
+text(s, 0.6, 5.6, 8.0, 1.0, ["Entropy of the int8 codes is 7.3 bit per weight, so a real entropy coder could still save ~8 %, "
                               "but it would need a sequential decoder inside the ONNX graph."], groesse=14, farbe=TEXT)
 fuss(s, 7)
 s.notes_slide.notes_text_frame.text = ("klein-1: each layer is quantised and frozen in reverse order while the earlier float layers "
@@ -230,7 +231,7 @@ for i, (kopf, unter) in enumerate([
         ("Memorisation is a capacity threshold", "about 0.3–0.4 weights per point with a high-frequency SIREN"),
         ("Coordinate interpolation is capped by information", "~74 % from 5 km labels; uniform areas are already perfect"),
         ("Real gains need local data", "an AlphaEarth teacher distilled into a coordinate-only student: 74 % → 83 %"),
-        ("Neural Earth Fields as compression", "the first layer is the fragile part; the rest goes to int8 with repair: 1.81 MB")]):
+        ("Neural Earth Fields as compression", "the first layer is the fragile part; the rest goes to int7–int9 with repair: 1.78 MB")]):
     y = 1.9 + i * 1.2
     kreis(s, 0.95, y, 0.65, AKZENT, str(i + 1))
     text(s, 1.85, y - 0.05, 10.5, 0.45, kopf, groesse=20, farbe=WEISS, fett=True, schrift=KOPF)
