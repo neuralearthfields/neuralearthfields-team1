@@ -9,7 +9,9 @@ for k, v in dict(stufen=15, n0=16, F=2, log2T=25, breite=128, batch=1 << 19, ant
     ap.add_argument("--" + k, type=type(v), default=v)
 ap.add_argument("--name", default="g1"); ap.add_argument("--art", default="hash", choices=["hash", "mlp"])
 ap.add_argument("--flaeche", type=int, default=0)  # 1: x = (lon·cos(lat) + 180)/360 (flächentreu, weniger leere Zellen)
-ap.add_argument("--gew_nur_cos", type=int, default=0)  # 1: Kacheln nur nach Fläche ziehen (nicht nach Füllgrad)
+ap.add_argument("--gew_nur_cos", type=int, default=0)
+ap.add_argument("--lon_min", type=float, default=-180.0); ap.add_argument("--lon_max", type=float, default=180.0)  # Region (Experte)
+ap.add_argument("--rand", type=float, default=0.5)  # Überlappung beim Training in Grad  # 1: Kacheln nur nach Fläche ziehen (nicht nach Füllgrad)
 ap.add_argument("--mlp_breite", type=int, default=2048); ap.add_argument("--mlp_tiefe", type=int, default=6)
 ap.add_argument("--nfreq", type=int, default=512); ap.add_argument("--lmin_km", type=float, default=0.3); ap.add_argument("--lmax_km", type=float, default=8000.0)
 P1, P2 = 73856093, 19349663
@@ -63,8 +65,12 @@ if __name__ == "__main__":
     for i in range(0, len(key), 8192): Lg[i:i + 8192] = torch.from_numpy(np.ascontiguousarray(L[i:i + 8192])).to(dev)
     cy = torch.tensor(key[:, 0], device=dev, dtype=torch.float64); cx = torch.tensor(key[:, 1], device=dev, dtype=torch.float64)
     latm = (key[:, 0] + 0.5) * K * ZE - 90; gew = torch.tensor(nval * np.cos(np.deg2rad(latm)), device=dev, dtype=torch.float32)
-    gew_q = gew  # Prüfstichprobe immer mit den alten Gewichten (vergleichbar zwischen Läufen)
+    lonm = (key[:, 1] + 0.5) * K * ZE - 180
+    inreg = (lonm >= a.lon_min) & (lonm < a.lon_max); intr = (lonm >= a.lon_min - a.rand) & (lonm < a.lon_max + a.rand)
+    gew_q = gew * torch.tensor(inreg, device=dev, dtype=torch.float32)  # Prüfstichprobe: alte Gewichte, nur Region
     if a.gew_nur_cos: gew = torch.tensor(np.cos(np.deg2rad(latm)) * (nval > 0), device=dev, dtype=torch.float32)
+    gew = gew * torch.tensor(intr, device=dev, dtype=torch.float32)
+    print("Region %.1f..%.1f: Kacheln %d (Training mit Rand %d)" % (a.lon_min, a.lon_max, inreg.sum(), intr.sum()), flush=True)
     tr = np.load("../data/train_5km.npz"); Xe = torch.tensor(np.c_[tr["lon"], tr["lat"]].astype(np.float32), device=dev); Ye = torch.tensor(tr["y"].astype(np.int64), device=dev)
     import pyarrow.parquet as pq, pyarrow.compute as pc
     C = np.array([10,20,30,40,50,60,70,80,90,95,100]); tt = pq.read_table("../data/offiziell/worldcover_test.parquet")
@@ -72,6 +78,11 @@ if __name__ == "__main__":
     yo = torch.tensor(np.searchsorted(C, tt["worldcover"].to_numpy()), device=dev)
     te = np.load("../data/test_1km_stichprobe.npz"); n1 = 1000000
     X1 = torch.tensor(np.c_[te["lon"][:n1], te["lat"][:n1]].astype(np.float32), device=dev); y1 = torch.tensor(te["y"][:n1].astype(np.int64), device=dev)
+    def reg(X, y):
+        k = (X[:, 0] >= a.lon_min) & (X[:, 0] < a.lon_max); return X[k], y[k]
+    Xo, yo = reg(Xo, yo); X1, y1 = reg(X1, y1)
+    k5 = (Xe[:, 0] >= a.lon_min) & (Xe[:, 0] < a.lon_max); Xe5, Ye5 = Xe[k5][:1000000], Ye[k5][:1000000]
+    print("Prüfpunkte in der Region: offiziell %d, 1 km %d" % (len(yo), len(y1)), flush=True)
     m = (Gitter(a.stufen, a.n0, a.F, a.log2T, a.breite, flaeche=bool(a.flaeche)) if a.art == "hash" else Fourier(a.nfreq, a.lmin_km, a.lmax_km, a.mlp_breite, a.mlp_tiefe, a.seed)).to(dev)
     nP = sum(p.numel() for p in m.parameters())
     print(a.name, "Kacheln", len(key), "gültige Zellen %.2f Mrd." % (nval.sum() / 1e9), "Parameter %.1f Mio." % (nP / 1e6), "(fp16 %.0f MB)" % (nP * 2 / 1e6),
@@ -85,11 +96,12 @@ if __name__ == "__main__":
     qi = torch.multinomial(gew_q, nq, replacement=True, generator=gq); qr = torch.randint(K, (nq,), device=dev, generator=gq); qc = torch.randint(K, (nq,), device=dev, generator=gq)
     ql = Lg[qi, qr, qc].long(); qok = ql != 255
     XQ = torch.stack([(cx[qi] * K + qc + 0.5) * ZE - 180.0, (cy[qi] * K + qr + 0.5) * ZE - 90.0], 1).float()[qok]; YQ = ql[qok]
+    idx_e = torch.nonzero((Xe[:, 0] >= a.lon_min - a.rand) & (Xe[:, 0] < a.lon_max + a.rand)).squeeze(1)
     def stapel():
         ci = torch.multinomial(gew, npb, replacement=True); r = torch.randint(K, (npb,), device=dev); c = torch.randint(K, (npb,), device=dev)
         lab = Lg[ci, r, c].long(); ok = lab != 255; u = torch.rand((npb, 2), device=dev, dtype=torch.float64)
         lon = (cx[ci] * K + c + u[:, 0]) * ZE - 180.0; lat = (cy[ci] * K + r + u[:, 1]) * ZE - 90.0
-        ie = torch.randint(len(Ye), (ne,), device=dev)
+        ie = idx_e[torch.randint(len(idx_e), (ne,), device=dev)]
         return torch.cat([torch.stack([lon, lat], 1).float()[ok], Xe[ie]]), torch.cat([lab[ok], Ye[ie]])
     budget = a.stunden * 3600; s = 0; t1 = time.time(); verlauf = []; lz = 0.0
     while True:
@@ -101,7 +113,7 @@ if __name__ == "__main__":
         if s % 50 == 0: lz = 0.9 * lz + 0.1 * loss.item() if lz else loss.item()
         if s in (20, 200): torch.cuda.synchronize(); print("Schritt", s, "%.0f s  (%.3f s/Schritt), Verlust %.3f" % (el, el / s, loss.item()), flush=True)
         if s % a.bericht == 0:
-            rep = {"schritt": s, "zeit": round(el), "verlust": round(lz, 4), "offiziell": round(acc(Xo, yo) * 100, 2), "1km": round(acc(X1, y1) * 100, 2), "train5km_1M": round(acc(Xe[:1000000], Ye[:1000000]) * 100, 2), "lehrer_gleich": round(acc(XQ, YQ) * 100, 2)}
+            rep = {"schritt": s, "zeit": round(el), "verlust": round(lz, 4), "offiziell": round(acc(Xo, yo) * 100, 2), "1km": round(acc(X1, y1) * 100, 2), "train5km_1M": round(acc(Xe5, Ye5) * 100, 2), "lehrer_gleich": round(acc(XQ, YQ) * 100, 2)}
             verlauf.append(rep); print(rep, flush=True)
             os.makedirs("w160/modelle", exist_ok=True); torch.save(m.state_dict(), f"w160/modelle/{a.name}.tmp"); os.replace(f"w160/modelle/{a.name}.tmp", f"w160/modelle/{a.name}.pt")
             json.dump(dict(vars(a), verlauf=verlauf), open(f"w160/modelle/{a.name}.json", "w"), indent=1)
