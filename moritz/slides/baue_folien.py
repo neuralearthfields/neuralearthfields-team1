@@ -101,18 +101,17 @@ s.notes_slide.notes_text_frame.text = ("One network family (coordinate MLPs) for
 # 2 Ergebnisse auf einen Blick
 s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Two awards, two very different networks")
 for x, kopf, zahl, unter, rest in [
-    (0.6, "Most Efficient Overfitter", "E = 0", "all 5,504,940 points, pure sine MLP",
-     ["2.25 M weights, depth 8, w0 = 300", "float32 → mixed precision: 8.99 MB → 2.61 MB", "S = size in MB + E²"]),
-    (6.9, "Overparameterized Interpolator", "73.9 %", "held-out accuracy, coordinates only",
-     ["ensemble of 4 MLPs (ReLU 3 M, sine 300 k / 100 k)", "1-nearest neighbour: 69.0 %", "single 1.2 MB sine net: 73.4 %"])]:
+    (0.6, "Most Efficient Overfitter", "1.81 MB", "E = 0 on all 5,504,940 points, pure sine MLP",
+     ["1.75 M weights, depth 8, w0 = 300", "int8 / int9 layers, first layer float32", "S = size in MB + E² = 1.81"]),
+    (6.9, "Overparameterized Interpolator", "83.1 %", "held-out accuracy, input only (lon, lat)",
+     ["student of an AlphaEarth teacher (hash-grid experts)", "coordinate-only MLP ensemble: 73.9 %", "1-nearest neighbour: 69.0 %"])]:
     karte(s, x, 1.55, 5.85, 5.1)
     text(s, x + 0.4, 1.8, 5.1, 0.5, kopf, groesse=20, farbe=MITTEL, fett=True, schrift=KOPF)
     text(s, x + 0.4, 2.35, 5.1, 1.2, zahl, groesse=60, farbe=DUNKEL, fett=True, schrift=KOPF)
     text(s, x + 0.4, 3.6, 5.1, 0.5, unter, groesse=15, farbe=GRAU, kursiv=True)
     punkte(s, x + 0.4, 4.3, 5.1, 2.2, rest, groesse=16)
 fuss(s, 2)
-s.notes_slide.notes_text_frame.text = ("Leaderboard values as of 04:30. Update the overfitter size if a smaller klein-N submission lands "
-                                       "before 09:00.")
+s.notes_slide.notes_text_frame.text = ("Team leaderboard values as of 08:15 (klein-1, genau-5). Check the final leaderboard before the talk.")
 
 # 3 Interpolator: Plateau
 s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Coordinates alone plateau at about 74 %")
@@ -132,7 +131,8 @@ punkte(s, 9.6, 2.25, 2.95, 4.1, ["Depth 8 is the sweet spot from 1 k to 3 M weig
                                   "Capped loss (saturates at τ = 2–3) adds 1–2 points",
                                   "Spherical harmonics help only tiny or shallow nets",
                                   "Pretrained location encoders are too smooth to add anything",
-                                  "Our 300 k-point 1 km sample predicted the leaderboard within 0.1 points"], groesse=14)
+                                  "Our 300 k-point 1 km sample predicted the leaderboard within 0.1 points",
+                                  "Breaking the plateau needs AlphaEarth (slide 5)"], groesse=13)
 fuss(s, 3)
 s.notes_slide.notes_text_frame.text = ("Capped loss: per-point loss tau*(1-exp(-l/tau)), so hopeless salt-and-pepper points stop eating "
                                        "capacity. SH: L = 10 corresponds to ~4000 km wavelength, the 5 km detail must come from the first sine layer.")
@@ -163,19 +163,20 @@ s.notes_slide.notes_text_frame.text = "Analysis of the best ReLU net on the 2,65
 # 5 AlphaEarth
 s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "The missing points are 10 m information")
 for x, zahl, farbe, unter in [(0.6, "74 %", MITTEL, "best coordinate-only networks"),
-                              (4.8, "88 %", AKZENT, "MLP on AlphaEarth embeddings (10 m), trained on only 40 k training points")]:
-    karte(s, x, 1.6, 3.9, 3.1)
-    text(s, x + 0.35, 1.9, 3.3, 1.3, zahl, groesse=66, farbe=farbe, fett=True, schrift=KOPF)
-    text(s, x + 0.35, 3.3, 3.3, 1.3, unter, groesse=15, farbe=GRAU, kursiv=True)
-punkte(s, 9.1, 1.7, 3.7, 4.8, ["The gap is not a modelling problem: it is local information the 5 km labels do not contain",
-                                "Rule 2 allows AlphaEarth and Tessera, but the submission sees only (lon, lat)",
-                                "So it has to be distilled: teacher on embeddings → dense pseudo-labels → large pure network",
-                                "The bottleneck is the student, not the teacher"], groesse=15)
-text(s, 0.6, 5.1, 8.1, 1.4, ["Embeddings looked up via NeuralFTW from the public Source Cooperative mosaics. Implicit encoders "
-                             "(SatCLIP, GeoCLIP, Climplicit, MIND) stay at ~73 %, they are too smooth."], groesse=14, farbe=TEXT)
+                              (3.4, "88 %", AKZENT, "teacher: MLP on AlphaEarth embeddings (80 m), official test set"),
+                              (6.2, "83 %", DUNKEL, "student on the leaderboard, input only (lon, lat)")]:
+    karte(s, x, 1.6, 2.6, 3.1)
+    text(s, x + 0.25, 1.9, 2.2, 1.2, zahl, groesse=54, farbe=farbe, fett=True, schrift=KOPF)
+    text(s, x + 0.25, 3.15, 2.2, 1.4, unter, groesse=14, farbe=GRAU, kursiv=True)
+punkte(s, 9.2, 1.7, 3.6, 4.9, ["The gap is local information the 5 km labels do not contain",
+                                "Teacher labels every 153 m cell over land: 10.8 billion labels",
+                                "Student: regional hash-grid experts + small MLP, int8 tables, 3.2 GB",
+                                "AlphaEarth only makes training labels (rule 2); the student sees only (lon, lat)"], groesse=14)
+text(s, 0.6, 5.1, 8.2, 1.4, ["Implicit encoders (SatCLIP, GeoCLIP, Climplicit, MIND) stay at ~73 %, they are too smooth. "
+                             "A 10 m teacher reaches 88.3 %, but full 10 m coverage was out of reach overnight."], groesse=14, farbe=TEXT)
 fuss(s, 5)
-s.notes_slide.notes_text_frame.text = ("Teacher accuracy: 88.3 % on the notebook test set, 87.4 % on 20 k points of our 1 km sample. "
-                                       "Point lookups from the 10 m Zarr run at ~13 points/s per job, so dense 10 m coverage was out of reach overnight.")
+s.notes_slide.notes_text_frame.text = ("Teacher: 160 m 86.2 %, 80 m 88.1 % on the official test set; 10 m probe on 40 k points 88.3 %. "
+                                       "Student genau-5 = ensemble of regional hash-grid experts (int8). Confirm with the organisers that hash grids are fine for the interpolator.")
 
 # 6 Overfitter
 s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Memorising 5.5 M points with 2.25 M weights")
@@ -193,41 +194,43 @@ tabelle(s, 6.6, 1.6, 6.15, [
     ["2.0 M, w0 300, 60 k steps", "2,418"],
     ["2.0 M, w0 300, 90 k, slow decay", "4"],
     ["2.25 M, w0 300, 60 k steps", "20"],
-    ["2.25 M, w0 300, 90 k, slow decay", "0"]], [4.4, 1.75], groesse=15, hervor=[5])
-text(s, 6.6, 4.4, 6.15, 1.8, ["Sharp memorisation threshold around 2–2.5 M weights. Higher w0 lowers it (up to ~300); "
+    ["2.25 M, w0 300, 90 k, slow decay", "0"],
+    ["1.75 M, then repaired while quantising", "2,400 → 0"]], [4.4, 1.75], groesse=15, hervor=[5, 6])
+text(s, 6.6, 4.75, 6.15, 1.6, ["Sharp memorisation threshold around 2–2.5 M weights. Higher w0 lowers it (up to ~300); "
                               "the slower decay was what took E from 20 to 0."], groesse=15, farbe=TEXT)
 fuss(s, 6)
 s.notes_slide.notes_text_frame.text = "Since S = MB + E^2, a single error costs as much as a whole megabyte: E = 0 first, then compress."
 
 # 7 Kompression
-s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Compression: the first layer must stay float32")
+s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Compression: 8.99 MB to 1.81 MB without one error")
 tabelle(s, 0.6, 1.5, 8.0, [
-    ["Same network (run A), stored as …", "Size", "Errors E"],
+    ["Sine MLP (run A: 2.25 M weights), stored as …", "Size", "Errors E"],
     ["float32", "8.99 MB", "0"],
     ["float16 everywhere", "4.51 MB", "192,166"],
     ["float16, first layer float32  (slow-river)", "4.51 MB", "0"],
     ["dynamic int8 (activations quantised too)", "2.28 MB", "2,237,683"],
     ["per-layer mixed precision, int8 + codebooks  (bright-wren)", "3.10 MB", "0"],
-    ["matrix 2 float16, rest int8, repaired layer by layer  (calm-ibis)", "2.61 MB", "0"]], [5.2, 1.4, 1.4], groesse=14, hervor=[6])
+    ["matrix 2 float16, rest int8, repaired layer by layer  (calm-ibis)", "2.61 MB", "0"],
+    ["1.75 M base, int8 / int9 in reverse order + repair  (klein-1)", "1.81 MB", "0"]], [5.2, 1.4, 1.4], groesse=14, hervor=[7])
 karte(s, 9.0, 1.5, 3.75, 4.9)
 text(s, 9.3, 1.75, 3.2, 0.4, "Why", groesse=18, farbe=MITTEL, fett=True, schrift=KOPF)
-punkte(s, 9.3, 2.25, 3.2, 4.0, ["First-layer weights are multiplied by 300: rounding them moves points by kilometres",
+punkte(s, 9.3, 2.25, 3.2, 4.0, ["First layer stays float32: its weights are multiplied by 300: rounding them moves points by kilometres",
                                  "Later layers tolerate int8 if the following layers are repaired step by step",
                                  "Quantise weights only, compute in float32"], groesse=14)
-text(s, 0.6, 4.95, 8.0, 1.4, ["Entropy of the int8 codes is 7.3 bit per weight, so a real entropy coder could still save ~8 %, "
+text(s, 0.6, 5.35, 8.0, 1.2, ["Entropy of the int8 codes is 7.3 bit per weight, so a real entropy coder could still save ~8 %, "
                               "but it would need a sequential decoder inside the ONNX graph."], groesse=14, farbe=TEXT)
 fuss(s, 7)
-s.notes_slide.notes_text_frame.text = ("If a klein-N submission (quantised 2.0 M / 1.75 M base nets) reaches E = 0 before 09:00, add a row "
-                                       "with its size here and on slide 2.")
+s.notes_slide.notes_text_frame.text = ("klein-1: each layer is quantised and frozen in reverse order while the earlier float layers "
+                                       "repair the new errors (Adam, then full-batch L-BFGS on a squared hinge). Minimum logit margin 0.12.")
 
 # 8 Fazit
 s = prs.slides.add_slide(LEER); hintergrund(s, DUNKEL)
 text(s, 0.9, 0.7, 11.5, 0.9, "Takeaways", groesse=40, farbe=WEISS, fett=True, schrift=KOPF)
 for i, (kopf, unter) in enumerate([
-        ("Memorisation is a capacity threshold", "about 0.4 weights per point with a high-frequency SIREN, then precision decides"),
+        ("Memorisation is a capacity threshold", "about 0.3–0.4 weights per point with a high-frequency SIREN"),
         ("Coordinate interpolation is capped by information", "~74 % from 5 km labels; uniform areas are already perfect"),
-        ("Real gains need local data", "AlphaEarth at the point gives 88 %: distil it into a large pure network"),
-        ("Neural Earth Fields as compression", "the first layer is the fragile part; the rest compresses to int8")]):
+        ("Real gains need local data", "an AlphaEarth teacher distilled into a coordinate-only student: 74 % → 83 %"),
+        ("Neural Earth Fields as compression", "the first layer is the fragile part; the rest goes to int8 with repair: 1.81 MB")]):
     y = 1.9 + i * 1.2
     kreis(s, 0.95, y, 0.65, AKZENT, str(i + 1))
     text(s, 1.85, y - 0.05, 10.5, 0.45, kopf, groesse=20, farbe=WEISS, fett=True, schrift=KOPF)
