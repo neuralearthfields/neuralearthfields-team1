@@ -87,147 +87,185 @@ def fuss(s, n):
     text(s, 12.0, 7.0, 0.8, 0.35, str(n), groesse=10, farbe=GRAU, ausrichtung=PP_ALIGN.RIGHT)
 
 
+
+from pptx.chart.data import CategoryChartData
+from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
+from lxml import etree
+
+
+def pfeil(s, x, y, w=0.28, h=0.36):
+    pf = s.shapes.add_shape(MSO_SHAPE.RIGHT_ARROW, Inches(x), Inches(y), Inches(w), Inches(h))
+    pf.fill.solid(); pf.fill.fore_color.rgb = MITTEL; pf.line.fill.background()
+
+
+def block(s, x, y, w, h, kopf, unter, farbe=HELL, kfarbe=DUNKEL, ugr=12):
+    karte(s, x, y, w, h, farbe)
+    text(s, x + 0.12, y + 0.12, w - 0.24, 0.6, kopf, groesse=15, farbe=kfarbe, fett=True, schrift=KOPF)
+    text(s, x + 0.12, y + 0.72, w - 0.24, h - 0.8, unter, groesse=ugr, farbe=GRAU)
+
+
 # 1 Titel
 s = prs.slides.add_slide(LEER); hintergrund(s, DUNKEL)
 text(s, 0.9, 2.0, 11.5, 1.4, "What can a coordinate remember?", groesse=48, farbe=WEISS, fett=True, schrift=KOPF)
-text(s, 0.9, 3.4, 11.5, 0.8, "Memorising and interpolating global land cover with pure coordinate networks",
-     groesse=22, farbe=RGBColor(0xC9, 0xDE, 0xCF), schrift=KOERPER)
+text(s, 0.9, 3.4, 11.5, 0.8, "Our two submissions: a 1.78 MB memorising SIREN and a distilled AlphaEarth student",
+     groesse=22, farbe=RGBColor(0xC9, 0xDE, 0xCF))
 text(s, 0.9, 5.3, 11.5, 0.5, "Team 1  ·  Moritz Lucas  ·  Daniel Rodrigues Perazzo", groesse=18, farbe=WEISS)
 text(s, 0.9, 5.8, 11.5, 0.5, "Neural Earth Fields Benchmark & Hackathon, University of Bonn, 7–8 December 2026",
      groesse=14, farbe=RGBColor(0xC9, 0xDE, 0xCF))
-s.notes_slide.notes_text_frame.text = ("One network family (coordinate MLPs) for both awards: a memorising SIREN for the overfitter, "
-                                       "smooth MLPs plus an ensemble for the interpolator.")
 
-# 2 Ergebnisse auf einen Blick
-s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Two awards, two very different networks")
-for x, kopf, zahl, unter, rest in [
-    (0.6, "Most Efficient Overfitter", "1.78 MB", "E = 0 on all 5,504,940 points, pure sine MLP · rank 4",
-     ["1.75 M weights, depth 8, w0 = 300", "int7 / int8 / int9 layers, first layer float32", "S = size in MB + E² = 1.78"]),
-    (6.9, "Overparameterized Interpolator", "83.1 %", "held-out accuracy, input only (lon, lat) · rank 3",
-     ["student of an AlphaEarth teacher (hash-grid experts)", "coordinate-only MLP ensemble: 73.9 %", "1-nearest neighbour: 69.0 %"])]:
+# 2 Ergebnisse
+s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Our current submissions")
+for x, kopf, name, zahl, unter, rest in [
+    (0.6, "Most Efficient Overfitter", "klein-2", "1.78 MB", "E = 0 on all 5,504,940 training points · rank 4",
+     ["sine MLP (SIREN), 8 layers, 1.75 M weights", "weights stored in 7–9 bit, first layer float32", "S = size in MB + E² = 1.78"]),
+    (6.9, "Overparameterized Interpolator", "genau-5", "83.1 %", "held-out accuracy · rank 3",
+     ["student network, input only (lon, lat)", "trained on labels of an AlphaEarth teacher", "ensemble of hash-grid experts, 3.2 GB"])]:
     karte(s, x, 1.55, 5.85, 5.1)
-    text(s, x + 0.4, 1.8, 5.1, 0.5, kopf, groesse=20, farbe=MITTEL, fett=True, schrift=KOPF)
+    text(s, x + 0.4, 1.8, 5.1, 0.5, kopf + "  ·  " + name, groesse=19, farbe=MITTEL, fett=True, schrift=KOPF)
     text(s, x + 0.4, 2.35, 5.1, 1.2, zahl, groesse=60, farbe=DUNKEL, fett=True, schrift=KOPF)
     text(s, x + 0.4, 3.6, 5.1, 0.5, unter, groesse=15, farbe=GRAU, kursiv=True)
     punkte(s, x + 0.4, 4.3, 5.1, 2.2, rest, groesse=16)
 fuss(s, 2)
-s.notes_slide.notes_text_frame.text = ("Leaderboard 08:35: overfitter klein-2 1.7833 MB (rank 4), interpolator genau-5 83.08 % (rank 3; T4 86.44 %, T2 85.71 %). Check the final leaderboard after 09:00.")
+s.notes_slide.notes_text_frame.text = ("Leaderboard 08:35: overfitter klein-2 1.7833 MB (rank 4), interpolator genau-5 83.08 % "
+                                       "(rank 3; T4 86.44 %, T2 85.71 %). Check the final leaderboard after 09:00.")
 
-# 3 Interpolator: Plateau
-s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Coordinates alone plateau at about 74 %")
-karte(s, 0.6, 1.55, 3.6, 4.95)
-text(s, 0.9, 1.8, 3.1, 1.1, "74 %", groesse=60, farbe=DUNKEL, fett=True, schrift=KOPF)
-text(s, 0.9, 2.95, 3.1, 0.8, "best coordinate-only network or ensemble", groesse=15, farbe=GRAU, kursiv=True)
-text(s, 0.9, 4.0, 3.1, 1.1, "69 %", groesse=44, farbe=MITTEL, fett=True, schrift=KOPF)
-text(s, 0.9, 4.9, 3.1, 0.8, "simply copying the nearest training point", groesse=15, farbe=GRAU, kursiv=True)
-for i, (kopf, unter) in enumerate([
-        ("Depth beats width, a capped loss beats plain cross-entropy",
-         "depth 8 wins from 1 k to 3 M weights; letting the loss saturate at \u03c4 = 2\u20133 adds 1\u20132 points"),
-        ("Smarter inputs do not help a deep enough network",
-         "spherical harmonics only help tiny or shallow nets; pretrained location encoders are too smooth"),
-        ("Ensembles add a little, then stop",
-         "averaging four different nets gains 0.3 points: the remaining errors are shared by all models"),
-        ("A large own validation set is worth it",
-         "300 k points on the 1 km grid predicted the leaderboard within 0.1 points")]):
-    y = 1.6 + i * 1.22
-    kreis(s, 4.6, y, 0.6, MITTEL, str(i + 1))
-    text(s, 5.4, y - 0.05, 7.4, 0.45, kopf, groesse=17, farbe=DUNKEL, fett=True, schrift=KOPF)
-    text(s, 5.4, y + 0.42, 7.4, 0.7, unter, groesse=14, farbe=GRAU)
+# 3 Overfitter-Architektur
+s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "klein-2: architecture of the memorising network")
+bl = [("Input", "(lon, lat) in degrees"), ("Unit vector", "x, y, z on the sphere\nno weights"),
+      ("Layer 0", "3 → 498, × w0 = 300, sin\nfloat32"), ("Layers 1–7", "498 → 498, sin\nint8 (1–5), int7 (6), int9 (7)"),
+      ("Output", "498 → 11 logits\nfloat16"), ("Class", "argmax over the 11 WorldCover classes")]
+for i, (k, u) in enumerate(bl):
+    x = 0.6 + i * 2.06
+    farbe = RGBColor(0xFB, 0xEB, 0xC8) if i in (2, 3) else HELL
+    block(s, x, 1.65, 1.8, 2.15, k, u.split("\n"), farbe=farbe, ugr=13)
+    if i < len(bl) - 1: pfeil(s, x + 1.81, 2.55)
+for x, zahl, unter in [(0.6, "1,746,995", "weights (8 sine layers of width 498 + output)"),
+                       (4.75, "1.78 MB", "ONNX file: weights bit-packed, unpacked inside the graph"),
+                       (8.9, "E = 0", "every one of the 5,504,940 training points correct")]:
+    karte(s, x, 4.25, 3.85, 2.2)
+    text(s, x + 0.3, 4.4, 3.3, 0.9, zahl, groesse=36, farbe=DUNKEL, fett=True, schrift=KOPF)
+    text(s, x + 0.3, 5.35, 3.3, 1.0, unter, groesse=14, farbe=GRAU, kursiv=True)
 fuss(s, 3)
-s.notes_slide.notes_text_frame.text = ("Numbers behind it: nearest neighbour 69.0 %, starter baseline 64.0 %, sine 300 k 73.4 % (leaderboard), "
-                                       "ReLU 3 M 74.4 % (notebook test), ensemble 73.9 % (leaderboard). Capped loss: tau*(1-exp(-l/tau)).")
+s.notes_slide.notes_text_frame.text = ("SIREN: every layer computes sin(W h + b); in the first layer the pre-activation is multiplied by w0 = 300, "
+                                       "which makes very fast spatial changes possible so that neighbouring 5 km points can get different classes. "
+                                       "Integer layers: one scale per output column. Biases float16 except the first-layer bias (float32).")
 
-# 4 Fehleranalyse
-s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "The errors live in mixed landscapes")
-for x, zahl, farbe, unter in [
-        (0.6, "100 %", DUNKEL, "accuracy wherever all 8 nearest training points agree (30 % of test points)"),
-        (4.75, "28 %", AKZENT, "of test points sit in mixed areas; here 5 km labels cannot tell what is at the exact pixel"),
-        (8.9, "5 %", MITTEL, "have a class that none of their 8 nearest training points has: unpredictable from labels")]:
-    karte(s, x, 1.6, 3.85, 3.2)
-    text(s, x + 0.35, 1.85, 3.2, 1.2, zahl, groesse=56, farbe=farbe, fett=True, schrift=KOPF)
-    text(s, x + 0.35, 3.1, 3.2, 1.5, unter, groesse=15, farbe=GRAU, kursiv=True)
-text(s, 0.6, 5.2, 12.1, 1.3, ["Most confusions are the classic WorldCover ones: grassland \u2194 tree cover, grassland \u2192 cropland, "
-                              "shrubland \u2192 grassland. WorldCover itself is only 76.7 % accurate, so part of the 5 km labels is noise "
-                              "that no coordinate network can predict."], groesse=16, farbe=TEXT)
+# 4 Training und Lernraten-Decay
+s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Training: the learning-rate decay made the difference")
+cd = CategoryChartData()
+schritte = list(range(2000, 90001, 2000)); cd.categories = [f"{t // 1000}k" for t in schritte]
+cd.add_series("×0.90 per 1000 steps (first runs)", [3e-3 * 0.90 ** ((t - 2000) / 1000) for t in schritte])
+cd.add_series("×0.93 per 1000 steps (klein-2 base)", [3e-3 * 0.93 ** ((t - 2000) / 1000) for t in schritte])
+gf = s.shapes.add_chart(XL_CHART_TYPE.LINE, Inches(0.6), Inches(1.5), Inches(7.3), Inches(4.9), cd); ch = gf.chart
+ch.has_legend = True; ch.legend.position = XL_LEGEND_POSITION.BOTTOM; ch.legend.include_in_layout = False
+ch.legend.font.size = Pt(12); ch.legend.font.name = KOERPER
+ch.has_title = True; ch.chart_title.text_frame.text = "Learning rate of the optimizer (log scale)"
+tp = ch.chart_title.text_frame.paragraphs[0]; tp.runs[0].font.size = Pt(14); tp.runs[0].font.name = KOERPER; tp.runs[0].font.bold = False
+for i, farbe in enumerate([GRAU, AKZENT]):
+    ser = ch.plots[0].series[i]; ser.format.line.color.rgb = farbe; ser.format.line.width = Pt(3); ser.smooth = False
+    ser.marker.style = None
+    from pptx.enum.chart import XL_MARKER_STYLE
+    ser.marker.style = XL_MARKER_STYLE.NONE
+va = ch.value_axis; va.has_major_gridlines = True; va.major_gridlines.format.line.color.rgb = RGBColor(0xDD, 0xE5, 0xDF)
+va.tick_labels.font.size = Pt(11); va.tick_labels.font.name = KOERPER; va.tick_labels.number_format = "0.0E+0"; va.tick_labels.number_format_is_linked = False
+sc = va._element.find('{http://schemas.openxmlformats.org/drawingml/2006/chart}scaling')
+lb = etree.SubElement(sc, '{http://schemas.openxmlformats.org/drawingml/2006/chart}logBase'); lb.set('val', '10'); sc.remove(lb); sc.insert(0, lb)
+ca = ch.category_axis; ca.tick_labels.font.size = Pt(11); ca.tick_labels.font.name = KOERPER; ca.has_major_gridlines = False
+karte(s, 8.3, 1.5, 4.45, 4.9)
+text(s, 8.6, 1.7, 3.9, 0.4, "Schedule", groesse=17, farbe=MITTEL, fett=True, schrift=KOPF)
+punkte(s, 8.6, 2.15, 3.95, 4.2, ["Optimizer SOAP, batch 65,536 points, 90,000 steps",
+                                  "Learning rate rises linearly to 3·10⁻³ in 2,000 warm-up steps",
+                                  "Then exponential decay: ×0.93 every 1,000 steps (instead of ×0.90)",
+                                  "Same 2.25 M network: 20 errors with ×0.90, 0 errors with ×0.93",
+                                  "klein-2 base (1.75 M): 2,400 errors, removed during quantisation"], groesse=13)
 fuss(s, 4)
-s.notes_slide.notes_text_frame.text = ("Per-point analysis of the best ReLU net on the 2,655 starter-notebook test points: "
-                                       "accuracy 0 % / 4 % / 34 % / 83 % / 99.7 % / 100 % for 0, <1/4, 1/4-1/2, 1/2-3/4, >3/4, 8/8 agreeing neighbours.")
+s.notes_slide.notes_text_frame.text = ("lr(t) = 3e-3 * 0.93^((t - 2000)/1000) after warm-up. With x0.90 the learning rate is almost zero after "
+                                       "about 50k steps, so training stalls just before full memorisation; the slower decay keeps it useful "
+                                       "for the whole 90k steps. Full float32 matmuls (no TF32).")
 
-# 5 AlphaEarth
-s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "The missing points are 10 m information")
-for x, zahl, farbe, unter in [(0.6, "74 %", MITTEL, "best coordinate-only networks"),
-                              (3.4, "88 %", AKZENT, "teacher: MLP on AlphaEarth embeddings (80 m), official test set"),
-                              (6.2, "83 %", DUNKEL, "student on the leaderboard, input only (lon, lat)")]:
-    karte(s, x, 1.6, 2.6, 3.1)
-    text(s, x + 0.25, 1.9, 2.2, 1.2, zahl, groesse=54, farbe=farbe, fett=True, schrift=KOPF)
-    text(s, x + 0.25, 3.15, 2.2, 1.4, unter, groesse=14, farbe=GRAU, kursiv=True)
-punkte(s, 9.2, 1.7, 3.6, 4.9, ["The gap is local information the 5 km labels do not contain",
-                                "Teacher labels every 153 m cell over land: 10.8 billion labels",
-                                "Student: regional hash-grid experts + small MLP, int8 tables, 3.2 GB",
-                                "AlphaEarth only makes training labels (rule 2); the student sees only (lon, lat)"], groesse=14)
-text(s, 0.6, 5.1, 8.2, 1.4, ["Implicit encoders (SatCLIP, GeoCLIP, Climplicit, MIND) stay at ~73 %, they are too smooth. "
-                             "A 10 m teacher reaches 88.3 %, but full 10 m coverage was out of reach overnight."], groesse=14, farbe=TEXT)
-fuss(s, 5)
-s.notes_slide.notes_text_frame.text = ("Teacher: 160 m 86.2 %, 80 m 88.1 % on the official test set; 10 m probe on 40 k points 88.3 %. "
-                                       "Student genau-5 = ensemble of regional hash-grid experts (int8). Confirm with the organisers that hash grids are fine for the interpolator.")
-
-# 6 Overfitter
-s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Memorising 5.5 M points needs about 2 M weights")
-for i, (kopf, unter) in enumerate([("Sine activations, w0 = 300", "lets neighbouring 5 km points take different classes"),
-                                   ("Depth 8", "width only follows the weight budget"),
-                                   ("SOAP, 90 k steps, slow decay", "learning rate \u00d70.93 per 1000 steps instead of \u00d70.9"),
-                                   ("Full float32 matmuls", "TF32 on A40s cost us 1.3 % of the points")]):
-    y = 1.6 + i * 1.2
-    kreis(s, 0.7, y, 0.65, MITTEL, str(i + 1))
-    text(s, 1.55, y - 0.05, 4.6, 0.45, kopf, groesse=18, farbe=DUNKEL, fett=True, schrift=KOPF)
-    text(s, 1.55, y + 0.4, 4.6, 0.6, unter, groesse=14, farbe=GRAU)
-for y, zahl, farbe, unter in [(1.55, "~0.35", DUNKEL, "weights per training point: below ~2 M weights a float SIREN cannot hold all 5.5 M labels"),
-                              (4.1, "20 \u2192 0", AKZENT, "errors, only by letting the learning rate decay more slowly: patience beat size")]:
-    karte(s, 6.7, y, 6.05, 2.3)
-    text(s, 7.0, y + 0.2, 5.5, 1.0, zahl, groesse=48, farbe=farbe, fett=True, schrift=KOPF)
-    text(s, 7.0, y + 1.25, 5.5, 0.9, unter, groesse=15, farbe=GRAU, kursiv=True)
-fuss(s, 6)
-s.notes_slide.notes_text_frame.text = ("Errors: 1.5 M weights 313,187; 2.0 M 60 k steps 2,418; 2.0 M 90 k slow decay 4; 2.25 M 60 k 20; "
-                                       "2.25 M 90 k slow decay 0. Since S = MB + E^2, one error costs as much as a whole megabyte: E = 0 first.")
-
-# 7 Kompression
-s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Compression: 8.99 MB to 1.78 MB without one error")
-schritte = [("8.99 MB", "float32"), ("4.51 MB", "float16, except the first layer"),
-            ("2.61 MB", "int8 layers, repaired step by step"), ("1.78 MB", "smaller base net, int7\u2013int9 + repair")]
-for i, (zahl, unter) in enumerate(schritte):
-    x = 0.6 + i * 3.15
-    karte(s, x, 1.6, 2.75, 2.4, HELL if i < 3 else RGBColor(0xFB, 0xEB, 0xC8))
-    text(s, x + 0.25, 1.85, 2.3, 0.9, zahl, groesse=36, farbe=DUNKEL if i < 3 else AKZENT, fett=True, schrift=KOPF)
-    text(s, x + 0.25, 2.85, 2.3, 1.0, unter, groesse=14, farbe=GRAU, kursiv=True)
-    if i < 3:
-        pf = s.shapes.add_shape(MSO_SHAPE.RIGHT_ARROW, Inches(x + 2.8), Inches(2.6), Inches(0.3), Inches(0.4))
-        pf.fill.solid(); pf.fill.fore_color.rgb = MITTEL; pf.line.fill.background()
+# 5 Kompression klein-2
+s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "klein-2: quantise one layer, repair with the rest")
+st = [("1  Train", "float32 SIREN, 1.75 M weights\n7.0 MB"), ("2  Quantise", "layer 1 → int8, one scale per output column, freeze"),
+      ("3  Repair", "later float layers fix the new errors: Adam, then L-BFGS"), ("4  Repeat", "layers 2–7 the same way (int8, int7, int9)"),
+      ("5  Export", "first layer float32, output + biases float16, bits packed\n1.78 MB, E = 0")]
+for i, (k, u) in enumerate(st):
+    x = 0.6 + i * 2.5
+    block(s, x, 1.65, 2.2, 2.35, k, u.split("\n"), farbe=RGBColor(0xFB, 0xEB, 0xC8) if i == 4 else HELL, ugr=13)
+    if i < len(st) - 1: pfeil(s, x + 2.21, 2.6)
 for i, (kopf, unter) in enumerate([
-        ("The first layer is fragile", "weights \u00d7 w0 = 300: float16 everywhere gives 192,000 errors, keeping this layer float32 gives 0"),
+        ("The first layer is fragile", "its weights are multiplied by w0 = 300: float16 everywhere gives 192,000 errors, keeping this layer float32 gives 0"),
         ("Quantise weights, not activations", "off-the-shelf dynamic int8 also rounds activations and breaks 2.2 M points"),
-        ("Freeze one layer, repair with the rest", "each newly quantised layer is fixed by the float layers that remain, until E = 0")]):
+        ("Repair, then freeze", "the loss is a squared hinge on the logit margin, so only points close to flipping are pushed back")]):
     y = 4.4 + i * 0.8
     kreis(s, 0.7, y + 0.02, 0.5, AKZENT, str(i + 1))
-    text(s, 1.4, y - 0.02, 4.6, 0.4, kopf, groesse=16, farbe=DUNKEL, fett=True, schrift=KOPF)
-    text(s, 5.9, y, 6.9, 0.6, unter, groesse=14, farbe=GRAU)
-fuss(s, 7)
-s.notes_slide.notes_text_frame.text = ("Submissions: slow-river 4.51 MB, bright-wren 3.10 MB, calm-ibis 2.61 MB, klein-1 1.81 MB, klein-2 1.78 MB, all E = 0. "
-                                       "The int8 codes still carry only 7.3 bit of entropy, so an entropy coder could save ~8 % more.")
+    text(s, 1.4, y - 0.02, 4.4, 0.4, kopf, groesse=16, farbe=DUNKEL, fett=True, schrift=KOPF)
+    text(s, 5.7, y, 7.1, 0.7, unter, groesse=14, farbe=GRAU)
+fuss(s, 5)
+s.notes_slide.notes_text_frame.text = ("Order of quantisation in klein-2: layers 1 to 5 int8, layer 6 int7, layer 7 int9 after a margin polish. "
+                                       "Each quantised layer is frozen; the remaining float layers absorb the errors. Minimum logit margin of the final file 0.028.")
 
-# 8 Fazit
+# 6 Warum ein Lehrer
+s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Why the interpolator needs a teacher")
+for x, zahl, farbe, unter in [(0.6, "74 %", MITTEL, "best network trained on the 5 km labels only"),
+                              (4.75, "88 %", AKZENT, "MLP on AlphaEarth embeddings at the point (80 m), official test set"),
+                              (8.9, "83 %", DUNKEL, "our student genau-5 on the leaderboard, input only (lon, lat)")]:
+    karte(s, x, 1.6, 3.85, 3.0)
+    text(s, x + 0.35, 1.85, 3.2, 1.2, zahl, groesse=56, farbe=farbe, fett=True, schrift=KOPF)
+    text(s, x + 0.35, 3.1, 3.2, 1.4, unter, groesse=15, farbe=GRAU, kursiv=True)
+text(s, 0.6, 5.0, 12.1, 1.4, ["Coordinate networks are already perfect where the neighbourhood is uniform; the remaining errors sit in "
+                              "mixed landscapes, where the 5 km labels do not say what is at the exact pixel. AlphaEarth does."],
+     groesse=16, farbe=TEXT)
+fuss(s, 6)
+s.notes_slide.notes_text_frame.text = ("Rule 2 allows AlphaEarth and Tessera. They are used only to create training labels; the submitted model "
+                                       "sees only (lon, lat).")
+
+# 7 Interpolator-Pipeline
+s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "genau-5: from AlphaEarth to a coordinate-only student")
+pl = [("AlphaEarth", "64-d embedding per pixel, 2021, 80 m overview"), ("Teacher", "MLP 64 → 11 classes, trained on 5.4 M training points\n88.1 % test"),
+      ("Labels", "teacher class for every 153 m land cell: 10.8 billion labels"), ("Student", "hash-grid experts + small MLP, trained on teacher labels (87.5 %) and true 5 km labels (12.5 %)"),
+      ("Submission", "sum of logits of 2 expert sets\nint8, 3.22 GB, input (lon, lat)")]
+for i, (k, u) in enumerate(pl):
+    x = 0.6 + i * 2.5
+    block(s, x, 1.65, 2.2, 2.9, k, u.split("\n"), farbe=RGBColor(0xFB, 0xEB, 0xC8) if i == 4 else HELL, ugr=13)
+    if i < len(pl) - 1: pfeil(s, x + 2.21, 2.9)
+text(s, 0.6, 4.95, 12.1, 1.5, ["AlphaEarth is used only to make training labels (rule 2). The submitted ONNX contains the student alone: "
+                               "it maps a coordinate to class probabilities and never sees an embedding."], groesse=16, farbe=TEXT)
+fuss(s, 7)
+s.notes_slide.notes_text_frame.text = ("Teacher: 160 m overview 86.2 %, 80 m 88.1 % on the official test set; 80 m labels window-averaged onto the "
+                                       "153 m raster. Please confirm with the organisers that hash grids are fine for the interpolator.")
+
+# 8 Student-Architektur
+s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "genau-5: architecture of one student expert")
+bl = [("Input", "(lon, lat)\narea-true x = lon · cos(lat)"), ("15 grid levels", "16 → 262,144 cells per 360°"),
+      ("Hash tables", "2 features per level\n2²⁵–2²⁶ rows, int8"), ("Bilinear", "4 corners per level\n→ 30 features"),
+      ("MLP", "30 → 128 → 128 → 11\nReLU"), ("Logits", "summed over the experts covering the point")]
+for i, (k, u) in enumerate(bl):
+    x = 0.6 + i * 2.06
+    block(s, x, 1.65, 1.8, 2.35, k, u.split("\n"), farbe=RGBColor(0xFB, 0xEB, 0xC8) if i in (1, 2) else HELL, ugr=13)
+    if i < len(bl) - 1: pfeil(s, x + 1.81, 2.65)
+for x, kopf, unter in [(0.6, "Regional experts", "longitude bands with equal land area (4 experts + 2 experts), 0.5° overlap while training"),
+                       (4.75, "Training", "batch 524,288 cells, learning rate 10⁻² for the tables and 2·10⁻³ for the MLP"),
+                       (8.9, "Size", "almost all of the 3.22 GB are the hash tables; int8 with one scale per level")]:
+    karte(s, x, 4.35, 3.85, 2.1)
+    text(s, x + 0.3, 4.5, 3.3, 0.45, kopf, groesse=17, farbe=MITTEL, fett=True, schrift=KOPF)
+    text(s, x + 0.3, 5.0, 3.3, 1.35, unter, groesse=14, farbe=GRAU)
+fuss(s, 8)
+s.notes_slide.notes_text_frame.text = ("Multiresolution hash grid in the style of Instant-NGP: coarse levels are dense tables, fine levels are hashed. "
+                                       "x4_8: four experts with 2^25 rows; x2_8c: two experts with 2^26 rows.")
+
+# 9 Fazit
 s = prs.slides.add_slide(LEER); hintergrund(s, DUNKEL)
 text(s, 0.9, 0.7, 11.5, 0.9, "Takeaways", groesse=40, farbe=WEISS, fett=True, schrift=KOPF)
 for i, (kopf, unter) in enumerate([
-        ("Memorisation is a capacity threshold", "about 0.3–0.4 weights per point with a high-frequency SIREN"),
-        ("Coordinate interpolation is capped by information", "~74 % from 5 km labels; uniform areas are already perfect"),
-        ("Real gains need local data", "an AlphaEarth teacher distilled into a coordinate-only student: 74 % → 83 %"),
-        ("Neural Earth Fields as compression", "the first layer is the fragile part; the rest goes to int7–int9 with repair: 1.78 MB")]):
+        ("Memorisation needs about 0.35 weights per point", "and patience: a slow learning-rate decay (×0.93 per 1,000 steps) reached E = 0"),
+        ("The first layer is the fragile part", "everything after it goes to 7–9 bit if each step is repaired: 1.78 MB"),
+        ("Coordinates alone stop at about 74 %", "the missing information is local; an AlphaEarth teacher lifts the student to 83 %"),
+        ("No size penalty means the student can be huge", "3.2 GB of hash tables hold 10.8 billion teacher labels")]):
     y = 1.9 + i * 1.2
     kreis(s, 0.95, y, 0.65, AKZENT, str(i + 1))
     text(s, 1.85, y - 0.05, 10.5, 0.45, kopf, groesse=20, farbe=WEISS, fett=True, schrift=KOPF)
     text(s, 1.85, y + 0.42, 10.5, 0.5, unter, groesse=15, farbe=RGBColor(0xC9, 0xDE, 0xCF))
 text(s, 0.9, 6.75, 11.5, 0.4, "Code: github.com/neuralearthfields/neuralearthfields-team1 (folder moritz/)", groesse=12,
      farbe=RGBColor(0xC9, 0xDE, 0xCF))
-s.notes_slide.notes_text_frame.text = "Thanks to the organisers and to MARVIN (University of Bonn)."
 
 prs.save("team1_nef.pptx"); print("ok")
