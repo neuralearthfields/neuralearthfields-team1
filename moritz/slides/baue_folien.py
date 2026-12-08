@@ -118,9 +118,9 @@ text(s, 0.9, 5.8, 11.5, 0.5, "Neural Earth Fields Benchmark & Hackathon, Univers
 s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Our current submissions")
 for x, kopf, name, zahl, unter, rest in [
     (0.6, "Most Efficient Overfitter", "klein-2", "1.78 MB", "E = 0 on all 5,504,940 training points · rank 4",
-     ["sine MLP (SIREN), 8 layers, 1.75 M weights", "weights stored in 7–9 bit, first layer float32", "S = size in MB + E² = 1.78"]),
+     ["one single sine MLP (SIREN), 8 layers, 1.75 M weights", "weights stored in 7–9 bit, first layer float32", "S = size in MB + E² = 1.78"]),
     (6.9, "Overparameterized Interpolator", "genau-5", "83.1 %", "held-out accuracy · rank 3",
-     ["student network, input only (lon, lat)", "trained on labels of an AlphaEarth teacher", "ensemble of hash-grid experts, 3.2 GB"])]:
+     ["student network, input only (lon, lat)", "trained on labels of an AlphaEarth teacher", "ensemble of 6 hash-grid experts, 3.2 GB"])]:
     karte(s, x, 1.55, 5.85, 5.1)
     text(s, x + 0.4, 1.8, 5.1, 0.5, kopf + "  ·  " + name, groesse=19, farbe=MITTEL, fett=True, schrift=KOPF)
     text(s, x + 0.4, 2.35, 5.1, 1.2, zahl, groesse=60, farbe=DUNKEL, fett=True, schrift=KOPF)
@@ -224,7 +224,7 @@ s.notes_slide.notes_text_frame.text = ("Rule 2 allows AlphaEarth and Tessera. Th
 s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "genau-5: from AlphaEarth to a coordinate-only student")
 pl = [("AlphaEarth", "64-d embedding per pixel, 2021, 80 m overview"), ("Teacher", "MLP 64 → 11 classes, trained on 5.4 M training points\n88.1 % test"),
       ("Labels", "teacher class for every 153 m land cell: 10.8 billion labels"), ("Student", "hash-grid experts + small MLP, trained on teacher labels (87.5 %) and true 5 km labels (12.5 %)"),
-      ("Submission", "sum of logits of 2 expert sets\nint8, 3.22 GB, input (lon, lat)")]
+      ("Ensemble", "6 experts; per point the logits of 2 experts are summed\nint8, 3.22 GB, input (lon, lat)")]
 for i, (k, u) in enumerate(pl):
     x = 0.6 + i * 2.5
     block(s, x, 1.65, 2.2, 2.9, k, u.split("\n"), farbe=RGBColor(0xFB, 0xEB, 0xC8) if i == 4 else HELL, ugr=13)
@@ -239,12 +239,12 @@ s.notes_slide.notes_text_frame.text = ("Teacher: 160 m overview 86.2 %, 80 m 88.
 s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "genau-5: architecture of one student expert")
 bl = [("Input", "(lon, lat)\narea-true x = lon · cos(lat)"), ("15 grid levels", "16 → 262,144 cells per 360°"),
       ("Hash tables", "2 features per level\n2²⁵–2²⁶ rows, int8"), ("Bilinear", "4 corners per level\n→ 30 features"),
-      ("MLP", "30 → 128 → 128 → 11\nReLU"), ("Logits", "summed over the experts covering the point")]
+      ("MLP", "30 → 128 → 128 → 11\nReLU"), ("Ensemble", "logits of 2 experts summed per point")]
 for i, (k, u) in enumerate(bl):
     x = 0.6 + i * 2.06
     block(s, x, 1.65, 1.8, 2.35, k, u.split("\n"), farbe=RGBColor(0xFB, 0xEB, 0xC8) if i in (1, 2) else HELL, ugr=13)
     if i < len(bl) - 1: pfeil(s, x + 1.81, 2.65)
-for x, kopf, unter in [(0.6, "Regional experts", "longitude bands with equal land area (4 experts + 2 experts), 0.5° overlap while training"),
+for x, kopf, unter in [(0.6, "Ensemble of 6 experts", "set A: 4 longitude bands, set B: 2 bands (equal land area); each point = expert of A + expert of B"),
                        (4.75, "Training", "batch 524,288 cells, learning rate 10⁻² for the tables and 2·10⁻³ for the MLP"),
                        (8.9, "Size", "almost all of the 3.22 GB are the hash tables; int8 with one scale per level")]:
     karte(s, x, 4.35, 3.85, 2.1)
