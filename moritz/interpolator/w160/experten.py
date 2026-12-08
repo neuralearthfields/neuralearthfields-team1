@@ -8,11 +8,14 @@ ap = argparse.ArgumentParser()
 for k, v in dict(stufen=15, n0=16, F=2, log2T=26, breite=64, batch=1 << 19, lr=1e-2, lr_mlp=2e-3, stunden=3.8, bericht=1000, seed=10, rand=0.5).items():
     ap.add_argument("--" + k, type=type(v), default=v)
 ap.add_argument("--grenzen", type=float, nargs="+", default=[-180.0, 27.6, 180.0]); ap.add_argument("--name", default="x2")
-ap.add_argument("--ende", default="")  # festes Ende "HH:MM" (Ortszeit, heute): Lernrate und Laufzeit richten sich danach
+ap.add_argument("--ende", default="")
+ap.add_argument("--labels", default="")  # Suffix des Label-Satzes, z. B. "_f8" -> w160/labels_f8*.npy
+ap.add_argument("--init", nargs="*", default=[])  # Warmstart: je Experte ein Stamm (.pt) in Reihenfolge der Grenzen  # festes Ende "HH:MM" (Ortszeit, heute): Lernrate und Laufzeit richten sich danach
 a = ap.parse_args(); torch.manual_seed(a.seed); dev = "cuda"; t0 = time.time()
 torch.backends.cuda.matmul.allow_tf32 = True
 R = 262144; ZE = 360.0 / R; K = 256; G = a.grenzen; NE = len(G) - 1
-key = np.load("w160/labels_key.npy"); nval = np.load("w160/labels_n.npy"); L = np.load("w160/labels.npy", mmap_mode="r")
+SUF = a.labels; key = np.load(f"w160/labels{SUF}_key.npy"); nval = np.load(f"w160/labels{SUF}_n.npy"); L = np.load(f"w160/labels{SUF}.npy", mmap_mode="r")
+print("Labels", "w160/labels%s.npy" % SUF, flush=True)
 Lg = torch.empty((len(key), K, K), dtype=torch.uint8, device=dev)
 for i in range(0, len(key), 8192): Lg[i:i + 8192] = torch.from_numpy(np.ascontiguousarray(L[i:i + 8192])).to(dev)
 cy = torch.tensor(key[:, 0], device=dev, dtype=torch.float64); cx = torch.tensor(key[:, 1], device=dev, dtype=torch.float64)
@@ -31,6 +34,8 @@ qi = torch.multinomial(gew_alt, nq, replacement=True, generator=gq); qr = torch.
 ql = Lg[qi, qr, qc].long(); qok = ql != 255
 XQ = torch.stack([(cx[qi] * K + qc + 0.5) * ZE - 180.0, (cy[qi] * K + qr + 0.5) * ZE - 90.0], 1).float()[qok]; YQ = ql[qok]
 M = [Gitter(a.stufen, a.n0, a.F, a.log2T, a.breite, flaeche=True).to(dev) for _ in range(NE)]
+for k, st in enumerate(a.init):
+    M[k].load_state_dict(torch.load(st + ".pt", map_location=dev)); print("Warmstart", k, st, flush=True)
 OPT = [torch.optim.Adam([{"params": m.tabs.parameters(), "lr": a.lr}, {"params": m.mlp.parameters(), "lr": a.lr_mlp}], betas=(0.9, 0.99), eps=1e-15, fused=True) for m in M]
 nP = sum(p.numel() for m in M for p in m.parameters())
 print(a.name, "Experten", NE, "Grenzen", G, "Parameter %.1f Mio. (fp16 %.0f MB)" % (nP / 1e6, nP * 2 / 1e6), "geladen %.0f s" % (time.time() - t0),

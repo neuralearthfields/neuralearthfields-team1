@@ -1,11 +1,13 @@
 """Welt 160 m, Schritt 4: lab_TT.npz zusammenführen -> w160/labels.npy (n,256,256 uint8), w160/labels_key.npy (n,2: cy, cx),
 w160/labels_n.npy (gültige Zellen je Kachel). Gleiche Kachel aus mehreren Aufgaben: Lücken (255) gegenseitig füllen."""
 import glob, time, numpy as np
-t0 = time.time(); K = 256; fs = sorted(glob.glob("w160/lab_*.npz")); keys = []
+import sys
+SUF = sys.argv[1] if len(sys.argv) > 1 else ""
+t0 = time.time(); K = 256; fs = sorted(glob.glob(f"w160/lab{SUF}_*.npz")); keys = []
 for f in fs: keys.append(np.load(f)["key"])
 allk = np.unique(np.concatenate(keys)[:, 0].astype(np.int64) * 4096 + np.concatenate(keys)[:, 1])
 print(len(fs), "Dateien,", len(allk), "Kacheln -> %.1f GB" % (len(allk) * K * K / 1e9), flush=True)
-L = np.lib.format.open_memmap("w160/labels.npy", mode="w+", dtype=np.uint8, shape=(len(allk), K, K)); L[:] = 255
+L = np.lib.format.open_memmap(f"w160/labels{SUF}.npy", mode="w+", dtype=np.uint8, shape=(len(allk), K, K)); L[:] = 255
 for f in fs:
     z = np.load(f); k = z["key"][:, 0].astype(np.int64) * 4096 + z["key"][:, 1]; pos = np.searchsorted(allk, k); lab = z["lab"]
     for i0 in range(0, len(pos), 2000):
@@ -13,5 +15,5 @@ for f in fs:
     print(f, "%.0f s" % (time.time() - t0), flush=True)
 L.flush(); n = np.array([(L[i:i + 4000] != 255).sum((1, 2)) for i in range(0, len(allk), 4000)], dtype=object)
 n = np.concatenate([np.asarray(x) for x in n]).astype(np.int64)
-np.save("w160/labels_key.npy", np.c_[allk // 4096, allk % 4096].astype(np.int32)); np.save("w160/labels_n.npy", n)
+np.save(f"w160/labels{SUF}_key.npy", np.c_[allk // 4096, allk % 4096].astype(np.int32)); np.save(f"w160/labels{SUF}_n.npy", n)
 print("fertig: Kacheln", len(allk), "gültige Rasterzellen %.2f Mrd." % (n.sum() / 1e9), "Klassenanteile", np.round(np.bincount(L[::50].ravel(), minlength=256)[:11] / max((L[::50] != 255).sum(), 1), 3), "%.0f s" % (time.time() - t0))

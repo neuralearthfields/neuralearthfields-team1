@@ -6,7 +6,8 @@ os.environ.update(AWS_NO_SIGN_REQUEST="YES", GDAL_DISABLE_READDIR_ON_OPEN="EMPTY
 import rasterio, pyarrow.parquet as pq
 from pyproj import Transformer
 from concurrent.futures import ThreadPoolExecutor
-TASK, NTASK = int(sys.argv[1]), int(sys.argv[2]); FZ = 16; fo = f"w160/punkte_{TASK:02d}.npz"; t0 = time.time()
+TASK, NTASK = int(sys.argv[1]), int(sys.argv[2]); FZ = int(sys.argv[3]) if len(sys.argv) > 3 else 16
+SUF = "" if FZ == 16 else f"_f{FZ}"; fo = f"w160/punkte{SUF}_{TASK:02d}.npz"; t0 = time.time()
 if os.path.exists(fo): sys.exit(0)
 t = pq.read_table("aef_index.parquet", columns=["path", "year", "utm_zone", "wgs84_west", "wgs84_south", "wgs84_east", "wgs84_north"]).to_pydict()
 jr = np.array(t["year"]) == 2021; pfad = np.array(t["path"])[jr]; zone = np.array(t["utm_zone"])[jr]

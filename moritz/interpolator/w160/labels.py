@@ -9,14 +9,17 @@ import rasterio, pyarrow.parquet as pq, torch, torch.nn as nn
 from pyproj import Transformer
 from concurrent.futures import ThreadPoolExecutor
 from neuralftw.models.products import dequantize_aef
-TASK, NTASK = int(sys.argv[1]), int(sys.argv[2]); FZ = 16; fo = f"w160/lab_{TASK:02d}.npz"; t0 = time.time()
+TASK, NTASK = int(sys.argv[1]), int(sys.argv[2]); FZ = int(sys.argv[3]) if len(sys.argv) > 3 else 16
+SUF = "" if FZ == 16 else f"_f{FZ}"; KP = max(1, 16 // FZ)  # Mittelungsfenster in feinen Zellen (2 bei 80 m, 4 bei 40 m)
+fo = f"w160/lab{SUF}_{TASK:02d}.npz"; t0 = time.time()
 if os.path.exists(fo) and not os.environ.get("NTEST"): sys.exit(0)
 torch.set_num_threads(int(os.environ.get("SLURM_CPUS_PER_TASK", 16)))
 R = 262144; ZE = 360.0 / R; K = 256
 LN = os.environ.get("LEHRER", "gross"); ar = {"gross": (1024, 1024, 512), "mittel": (768, 512, 256)}[LN]
+import torch.nn.functional as TF_
 f = nn.Sequential(nn.Linear(64, ar[0]), nn.ReLU(), nn.Linear(ar[0], ar[1]), nn.ReLU(), nn.Linear(ar[1], ar[2]), nn.ReLU(), nn.Linear(ar[2], 11))
 if os.environ.get("NTEST"): print("TESTLAUF mit Zufalls-Lehrer")
-else: f.load_state_dict(torch.load(f"w160/lehrer_160_{LN}.pt"))
+else: f.load_state_dict(torch.load(f"w160/lehrer_160_{LN}.pt" if FZ == 16 else f"w160/lehrer{SUF}_{LN}.pt"))
 f.eval()
 t = pq.read_table("aef_index.parquet", columns=["path", "year", "utm_zone"]).to_pydict()
 jr = np.array(t["year"]) == 2021; pfad = np.array(t["path"])[jr]; zone = np.array(t["utm_zone"])[jr]
@@ -37,8 +40,14 @@ with ThreadPoolExecutor(16) as ex:
         if a is None: nf += 1; continue
         h, w = a.shape[1:]; v = a.reshape(64, -1).T; leer = (v == -128).all(1)
         if leer.all(): continue
-        with torch.no_grad(): lab = f(torch.from_numpy(dequantize_aef(v))).argmax(1).numpy().astype(np.uint8)
-        lab[leer] = 255; lab = lab.reshape(h, w)
+        with torch.no_grad():
+            P = torch.cat([torch.softmax(f(torch.from_numpy(dequantize_aef(v[i:i + 262144]))), 1) for i in range(0, len(v), 262144)])
+        P[torch.from_numpy(leer)] = 0; gueltig = torch.from_numpy(~leer).float()
+        if KP > 1:  # Wahrscheinlichkeiten über ein KP×KP-Fenster mitteln (Schritt 1): Zelle (r, c) = Fenster ab (r, c)
+            P = TF_.avg_pool2d(P.T.reshape(1, 11, h, w), KP, stride=1)[0]; G_ = TF_.avg_pool2d(gueltig.reshape(1, 1, h, w), KP, stride=1)[0, 0]
+            lab = P.argmax(0).numpy().astype(np.uint8); lab[(G_ < 0.5).numpy()] = 255; h, w = lab.shape
+        else:
+            lab = P.argmax(1).numpy().astype(np.uint8); lab[leer] = 255; lab = lab.reshape(h, w)
         # Umriss der Kachel in Lon/Lat (Ränder abgetastet), Datumsgrenze beachten
         e = np.linspace(0, 1, 17); xs = np.r_[bd.left + e * (bd.right - bd.left), bd.left + e * (bd.right - bd.left), np.full(17, bd.left), np.full(17, bd.right)]
         ys = np.r_[np.full(17, bd.bottom), np.full(17, bd.top), bd.bottom + e * (bd.top - bd.bottom), bd.bottom + e * (bd.top - bd.bottom)]
@@ -48,7 +57,8 @@ with ThreadPoolExecutor(16) as ex:
         iy = np.arange(max(int(np.floor((la.min() + 90) / ZE)) - 1, 0), min(int(np.ceil((la.max() + 90) / ZE)) + 2, R // 2))
         if len(ix) > 20000 or not len(iy): continue  # polnah / entartet
         LO, LA = np.meshgrid((ix + 0.5) * ZE - 180, (iy + 0.5) * ZE - 90)
-        x, y = TF[zone[c]].transform(LO.ravel(), LA.ravel()); col, row = ~T * (x, y); col = np.floor(col).astype(np.int64); row = np.floor(row).astype(np.int64)
+        x, y = TF[zone[c]].transform(LO.ravel(), LA.ravel()); col, row = ~T * (x, y)
+        col = np.floor(col - (KP - 1) / 2).astype(np.int64); row = np.floor(row - (KP - 1) / 2).astype(np.int64)  # Fenster um die Rastermitte
         g = (col >= 0) & (row >= 0) & (col < w) & (row < h); l = np.full(len(g), 255, np.uint8); l[g] = lab[row[g], col[g]]; g = l != 255
         if not g.any(): continue
         IX = (np.tile(ix, len(iy)) % R)[g]; IY = np.repeat(iy, len(ix))[g]; l = l[g]; nz += len(l)
