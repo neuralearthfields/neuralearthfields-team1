@@ -1,6 +1,17 @@
 # Submissions (Moritz)
 
-## calm-ibis – Most Efficient Overfitter (best so far)
+## klein-1 – Most Efficient Overfitter (best so far)
+
+`klein-1.zip` is the exact file uploaded to the competition (= `quant/onnx_kand/t9s_l8h16.zip` on MARVIN).
+
+| | |
+|---|---|
+| Expected score | E = 0 (onnxruntime, all 5,504,940 points, minimum logit margin 0.141), size 1.821 MB |
+| Model | sine MLP depth 8, width 498, 1,746,995 weights, w0 = 300 (base F: `run_overfit.sh`-style training, SOAP 90k, decay 0.93, base E = 2,400) |
+| Compression | reverse-order progressive quantisation (`qat_rueck_torch.py`, commits ab77eb3…5329366): layers 1–6 int8 with one scale per output column, each frozen and repaired by the later float layers (Adam, then full-batch L-BFGS on a squared hinge); layer 7 int9 after a separate margin polish (hinge 0.4) and an L-BFGS-only tail stage with trainable column scales; layer 0 float32, output layer float16. Export `export_mix.py --cfg f32,i8,i8,i8,i8,i8,i8,i9,h16` (bit-packed, unpacked in the graph) |
+| sha256 | 3a1aac9f94cfc7d4… |
+
+## calm-ibis – Most Efficient Overfitter
 
 `calm-ibis.zip` is the exact file uploaded to the competition (= `quant/onnx_mix/st2_h16.zip` on MARVIN).
 
