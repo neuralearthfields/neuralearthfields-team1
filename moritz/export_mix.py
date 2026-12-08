@@ -50,7 +50,7 @@ def codes_fuer(W, fmt):
     return (k + q), b, None, s
 
 
-def baue(params, cfg, w0):
+def baue(params, cfg, w0, gespeichert=None, halb=False):
     inits, nodes = [], []
 
     def c(name, arr):
@@ -60,6 +60,14 @@ def baue(params, cfg, w0):
     def n(op, ins, outs, **kw):
         nodes.append(helper.make_node(op, ins, outs, **kw))
         return outs[0]
+
+    def fl(name, arr):
+        """float32 constant, stored as float16 + Cast when halb."""
+        arr = np.asarray(arr, np.float32)
+        if not halb:
+            return c(name, arr)
+        c(name + "_h", arr.astype(np.float16))
+        return n("Cast", [name + "_h"], [name], to=TensorProto.FLOAT)
 
     c("deg", np.array(np.pi / 180, np.float32))
     n("Mul", ["coords", "deg"], ["rad"])
@@ -79,6 +87,11 @@ def baue(params, cfg, w0):
             wn = n("Cast", [f"W{j}h"], [f"W{j}"], to=TensorProto.FLOAT)
         else:
             k, bits, buch, s = codes_fuer(W, fmt)
+            if fmt[0] == "i" and gespeichert is not None and f"{j}_k" in gespeichert:  # codes saved by the chain
+                q = 2 ** (bits - 1) - 1
+                k = gespeichert[f"{j}_k"].astype(np.int64) + q
+                s = gespeichert[f"{j}_s"].astype(np.float32).reshape(1, -1)
+                assert k.min() >= 0 and k.max() <= 2 * q, (j, k.min(), k.max())
             words = packe_dicht(k.ravel().astype(np.int64), bits)
             p = f"L{j}_"
             c(p + "w", words); c(p + "n", np.array(W.size, np.int64)); c(p + "0", np.array(0, np.int64))
@@ -101,10 +114,13 @@ def baue(params, cfg, w0):
                 wn = n("Reshape", [v, p + "form"], [f"W{j}"])
             else:
                 q = 2 ** (bits - 1) - 1
-                c(p + "off", np.array(-q, np.float32)); c(p + "s", s)
+                c(p + "off", np.array(-q, np.float32)); fl(p + "s", s)
                 kf = n("Add", [n("Cast", [a2], [p + "cf"], to=TensorProto.FLOAT), p + "off"], [p + "kf"])
                 wn = n("Mul", [n("Reshape", [kf, p + "form"], [p + "kr"]), p + "s"], [f"W{j}"])
-        c(f"b{j}", b)
+        if j == 0:
+            c(f"b{j}", b)  # first layer stays float32 (multiplied by w0)
+        else:
+            fl(f"b{j}", b)
         a = n("Add", [n("MatMul", [h, wn], [f"m{j}"]), f"b{j}"], ["logits" if j == L - 1 else f"a{j}"])
         if j < L - 1:
             if j == 0:
@@ -128,11 +144,12 @@ def main():
     ap.add_argument("--w0", type=float, default=300.0)
     ap.add_argument("--daten", default="data")
     ap.add_argument("--aus", required=True)
+    ap.add_argument("--halb", action="store_true", help="biases (except layer 0) and column scales as float16")
     a = ap.parse_args()
     cfg = a.cfg.split(",") if a.cfg else json.load(open(a.mixjson))[-1]["cfg"]
     params = lade_params(a.ckpt)
     assert len(cfg) == len(params), (cfg, len(params))
-    m = baue(params, cfg, a.w0)
+    m = baue(params, cfg, a.w0, np.load(a.ckpt), a.halb)
     aus = Path(a.aus)
     aus.parent.mkdir(parents=True, exist_ok=True)
     onnx.save(m, aus.with_suffix(".onnx"))
