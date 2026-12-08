@@ -1,6 +1,17 @@
 # Submissions (Moritz)
 
-## bright-wren – Most Efficient Overfitter (best so far)
+## calm-ibis – Most Efficient Overfitter (best so far)
+
+`calm-ibis.zip` is the exact file uploaded to the competition (= `quant/onnx_mix/st2_h16.zip` on MARVIN).
+
+| | |
+|---|---|
+| Leaderboard | E = 0, size 2.606 MB, S = 2.606 (held-out accuracy 68.74 %) |
+| Model | same network as slow-river (run A: sine MLP depth 8, width 565, 2,247,016 weights, w0 = 300) |
+| Compression | progressive quantisation with repair (`qat_train.py`, commit 02aab99): layers 8–4 frozen as int8 (one scale per output column) while layers 0–3 were fine-tuned, then layer 3, then layer 2 (each time the remaining earlier float layers repaired the new errors; Adam lr 1e-6, 1 % of each batch from points with margin < 0.5). Layer 1 stored as float16, layer 0 float32. Exported with `export_mix.py --cfg f32,h16,i8,i8,i8,i8,i8,i8,i8` (bit-packed int8 unpacked in the graph); training `run_overfit.sh A` (commit 1ddcfd7) |
+| sha256 | dab4fc2348ccd9ce… |
+
+## bright-wren – Most Efficient Overfitter
 
 `bright-wren.zip` is the exact file uploaded to the competition (= `quant/onnx_mix/a_mix_309.zip` on MARVIN).
 
