@@ -16,6 +16,8 @@ esac
 case "$1" in
   D) $PY nef_train.py $C --budget 2000000 --schritte 90000 --decay_rate 0.93 --name of_sin_2000k_w300_90k_d093 ;;
   E) $PY nef_train.py $C --budget 1800000 --schritte 90000 --decay_rate 0.93 --name of_sin_1800k_w300_90k_d093 ;;
+  F) $PY nef_train.py $C --budget 1750000 --schritte 90000 --decay_rate 0.93 --name of_sin_1750k_w300_90k_d093 ;;
+  G) $PY nef_train.py $C --budget 1600000 --schritte 90000 --decay_rate 0.93 --name of_sin_1600k_w300_90k_d093 ;;
   P) $PY prune_neurons.py results/of_sin_2250k_w300_90k_d093.json $2 results/pruned_A_k$2.npz
      $PY nef_train.py $C --breite $2 --init results/pruned_A_k$2.npz --lr 1e-3 --warmup 500 --schritte 40000 \
          --decay_rate 0.92 --name of_pruned_A_k$2 ;;
