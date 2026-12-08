@@ -18,9 +18,10 @@ class Experten(torch.nn.Module):
         return out
 netze, grenzen = [], []
 for st in staemme:
+    i8 = INT8 or st.endswith(":i8"); st = st[:-3] if st.endswith(":i8") else st  # Suffix :i8 = nur dieser Stamm int8
     r = json.load(open(st + ".json")); m = Gitter(r["stufen"], r["n0"], r["F"], r["log2T"], r["breite"], halb=True, flaeche=bool(r.get("flaeche", 0)))
     m.load_state_dict(torch.load(st + ".pt", map_location="cpu"))
-    if INT8:  # je Tabelle eine Skala, Werte als int8 (halbe Größe gegenüber fp16, getestet: −0,06 Punkte)
+    if i8:  # je Tabelle eine Skala, Werte als int8 (halbe Größe gegenüber fp16, getestet: −0,06 Punkte)
         sk = []
         for i in range(len(m.tabs)):
             w = m.tabs[i].data; s_ = (w.abs().amax().clamp(min=1e-12) / 127.0).float()
