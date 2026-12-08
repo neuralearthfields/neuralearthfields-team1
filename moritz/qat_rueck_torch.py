@@ -35,6 +35,7 @@ def main():
     ap.add_argument("--daten", required=True, help="npz with lon, lat (float32), y")
     ap.add_argument("--bits", required=True, help="bits for layers 1..L-1, e.g. 8,7,7,7,7,7,7,7")
     ap.add_argument("--w0", type=float, default=300.0)
+    ap.add_argument("--ste_letzte", action="store_true", help="in the last stage, train the quantised layer itself through fake quantisation")
     ap.add_argument("--polieren", action="store_true", help="first run only the L-BFGS finish on the loaded state (layers >= start float)")
     ap.add_argument("--bis", type=int, default=0, help="last layer to quantise (0 = all); later layers stay float, e.g. 7 keeps the output layer float")
     ap.add_argument("--start", type=int, default=1, help="first layer to quantise (earlier ones must be quantised in --init)")
@@ -89,8 +90,20 @@ def main():
             h = torch.sin(h @ Ws[j] + bs[j])
         return h @ Ws[L - 1] + bs[L - 1]
 
+    ste = {"j": None}  # layer trained through fake quantisation (straight-through), --ste_letzte
+
+    def fq(i, w):
+        q = 2 ** (bits[i] - 1) - 1
+        return w + (torch.clamp(torch.round(w / S[i]), -q, q) * S[i] - w).detach()
+
     def aktuell(Wt, bt):
-        return [Wq[j] if Wq[j] is not None else Wt[j] for j in range(L)], bt
+        return [fq(j, Wt[j]) if j == ste["j"] else (Wq[j] if Wq[j] is not None else Wt[j]) for j in range(L)], bt
+
+    @torch.no_grad()
+    def codes_aus(Wt, j):
+        q = 2 ** (bits[j] - 1) - 1
+        K[j] = torch.clamp(torch.round(Wt[j] / S[j]), -q, q)
+        Wq[j] = K[j] * S[j]
 
     @torch.no_grad()
     def margen(Wt, bt, ch=1 << 19):
@@ -105,6 +118,8 @@ def main():
         return torch.cat(out)
 
     def sichere(Wt, bt, tag, info):
+        if ste["j"] is not None:  # codes of the STE layer follow its current weights
+            codes_aus(Wt, ste["j"])
         o = {}
         for j in range(L):
             o[f"{j}_W"] = Wt[j].detach().cpu().numpy()
@@ -192,9 +207,11 @@ def main():
         K[j] = torch.clamp(torch.round(W[j] / S[j]), -q, q)
         Wq[j] = K[j] * S[j]
         frei = list(range(j + 1, L))
-        Wt = [w.clone().requires_grad_(i in frei) for i, w in enumerate(W)]
+        ste["j"] = j if (a.ste_letzte and j == letzte) else None
+        frei_adam = ([j] if ste["j"] is not None else []) + frei
+        Wt = [w.clone().requires_grad_(i in frei_adam) for i, w in enumerate(W)]
         bt = [v.clone().requires_grad_(True) for v in b]
-        params = [Wt[i] for i in frei] + bt
+        params = [Wt[i] for i in frei_adam] + bt
         m = margen(Wt, bt)
         E = int((m <= 0).sum())
         schwer = E > 1000  # many new mistakes: larger lr and more steps
@@ -242,6 +259,9 @@ def main():
                 for i in range(L):
                     Wt[i].copy_(torch.from_numpy(zb[f"{i}_W"]))
                     bt[i].copy_(torch.from_numpy(zb[f"{i}_b"]))
+            if ste["j"] is not None:  # freeze the STE layer at its current codes; L-BFGS sees only smooth parameters
+                codes_aus(Wt, ste["j"])
+                ste["j"] = None
             r = abschluss(Wt, bt, frei, tag + "_lb")
             if r is not None and r < bestes:
                 bestes = r
