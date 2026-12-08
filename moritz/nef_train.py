@@ -160,6 +160,10 @@ def main():
                     help="weiche Ziele: Klassenverteilung der K nächsten Trainingspunkte (inkl. Punkt selbst), 0 = aus")
     ap.add_argument("--alpha", type=float, default=1.0, help="Anteil der Nachbarverteilung am Ziel (Rest: eigenes Label)")
     ap.add_argument("--init", default="", help="Startgewichte aus einer .npz (Schlüssel <i>_W, <i>_b), z. B. nach Pruning")
+    ap.add_argument("--rauschen_ab", type=int, default=-1,
+                    help="from this step on, add uniform weight noise of one b-bit quantisation step (hidden layers 1..L-1); -1 = off")
+    ap.add_argument("--rauschen_bis", type=int, default=10**9, help="last step with weight noise (then clean steps)")
+    ap.add_argument("--rauschen_bits", type=int, default=6)
     ap.add_argument("--name", default="")
     a = ap.parse_args()
 
@@ -232,21 +236,41 @@ def main():
         tx = soap(learning_rate=lr, b1=0.95, b2=0.95, eps=1e-8, precondition_frequency=10)
     opt_state = tx.init(params)
 
-    @jax.jit
-    def schritte(params, opt_state, key):
-        def body(i, c):
-            p, s, k = c
+    qmax = 2 ** (a.rauschen_bits - 1) - 1
+
+    def verrauscht(p, k):
+        """Hidden layers get W + U(-s/2, s/2), s = one quantisation step per output column (straight-through)."""
+        out = [p[0]]
+        for j in range(1, len(p)):
             k, kk = jax.random.split(k)
-            idx = jax.random.randint(kk, (a.batch,), 0, N)
-            l, g = jax.value_and_grad(ce)(p, Xtr32[idx], ziel_d[idx])
-            u, s = tx.update(g, s, p)
-            return optax.apply_updates(p, u), s, k
-        return jax.lax.fori_loop(0, 100, body, (params, opt_state, key))
+            st = jax.lax.stop_gradient(jnp.max(jnp.abs(p[j]["W"]), axis=0, keepdims=True) / qmax)
+            r = jax.random.uniform(kk, p[j]["W"].shape, p[j]["W"].dtype, -0.5, 0.5) * st
+            out.append({"W": p[j]["W"] + r, "b": p[j]["b"]})
+        return out
+
+    def mache_schritte(rauschen):
+        @jax.jit
+        def schritte(params, opt_state, key):
+            def body(i, c):
+                p, s, k = c
+                k, kk, kr = jax.random.split(k, 3)
+                idx = jax.random.randint(kk, (a.batch,), 0, N)
+                if rauschen:
+                    l, g = jax.value_and_grad(lambda q: ce(verrauscht(q, kr), Xtr32[idx], ziel_d[idx]))(p)
+                else:
+                    l, g = jax.value_and_grad(ce)(p, Xtr32[idx], ziel_d[idx])
+                u, s = tx.update(g, s, p)
+                return optax.apply_updates(p, u), s, k
+            return jax.lax.fori_loop(0, 100, body, (params, opt_state, key))
+        return schritte
+
+    schritte_rein, schritte_rausch = mache_schritte(False), mache_schritte(True)
 
     key = jax.random.PRNGKey(a.seed + 1)
     Xmon, ymon = Xtr32[::11], ytr_d[::11]  # ~500k Punkte zur Überwachung
     for s in range(0, a.schritte, 100):
-        params, opt_state, key = schritte(params, opt_state, key)
+        mit_rauschen = 0 <= a.rauschen_ab <= s < a.rauschen_bis
+        params, opt_state, key = (schritte_rausch if mit_rauschen else schritte_rein)(params, opt_state, key)
         if (s + 100) % 1000 == 0 or s + 100 >= a.schritte:
             l = float(ce(params, Xmon, ymon))
             acc = float((vorhersage(params, Xmon) == ymon).mean())
