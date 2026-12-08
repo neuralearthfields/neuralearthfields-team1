@@ -272,7 +272,7 @@ legende(s, 0.9, 6.25)
 fuss(s, 9)
 s.notes_slide.notes_text_frame.text = "Predicted class on a 0.2° grid over land, computed with the submitted ONNX file (input only lon, lat)."
 
-s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Zoom: Cologne–Bonn, about 100 × 80 km")
+s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Zoom: Cologne, Bonn and Koblenz, about 100 × 80 km")
 for i, (bild, kopf, unter) in enumerate([("karten/bonn_labels.png", "5 km training labels", "nearest training point"),
                                          ("karten/bonn_klein-2.png", "klein-2 (overfitter)", "exact at the points, smooth blobs in between"),
                                          ("karten/bonn_genau-5.png", "genau-5 (interpolator)", "Rhine, cities and fields from the AlphaEarth teacher")]):
