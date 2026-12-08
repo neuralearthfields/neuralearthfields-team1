@@ -11,7 +11,9 @@ ap.add_argument("--name", default="g1"); ap.add_argument("--art", default="hash"
 ap.add_argument("--flaeche", type=int, default=0)  # 1: x = (lon·cos(lat) + 180)/360 (flächentreu, weniger leere Zellen)
 ap.add_argument("--gew_nur_cos", type=int, default=0)
 ap.add_argument("--lon_min", type=float, default=-180.0); ap.add_argument("--lon_max", type=float, default=180.0)  # Region (Experte)
-ap.add_argument("--rand", type=float, default=0.5)  # Überlappung beim Training in Grad  # 1: Kacheln nur nach Fläche ziehen (nicht nach Füllgrad)
+ap.add_argument("--rand", type=float, default=0.5)  # Überlappung beim Training in Grad
+ap.add_argument("--schwer", type=float, default=0.0)  # >0: Kacheln zusätzlich nach Mischung gewichten: w·((1−Reinheit) + schwer_min)
+ap.add_argument("--schwer_min", type=float, default=0.1)  # 1: Kacheln nur nach Fläche ziehen (nicht nach Füllgrad)
 ap.add_argument("--mlp_breite", type=int, default=2048); ap.add_argument("--mlp_tiefe", type=int, default=6)
 ap.add_argument("--nfreq", type=int, default=512); ap.add_argument("--lmin_km", type=float, default=0.3); ap.add_argument("--lmax_km", type=float, default=8000.0)
 P1, P2 = 73856093, 19349663
@@ -72,6 +74,14 @@ if __name__ == "__main__":
     gew_q = gew * torch.tensor(inreg, device=dev, dtype=torch.float32)  # Prüfstichprobe: alte Gewichte, nur Region
     if a.gew_nur_cos: gew = torch.tensor(np.cos(np.deg2rad(latm)) * (nval > 0), device=dev, dtype=torch.float32)
     gew = gew * torch.tensor(intr, device=dev, dtype=torch.float32)
+    if a.schwer > 0:  # Reinheit je Kachel = Anteil der häufigsten Klasse (aus den Lehrer-Labels)
+        rein = torch.empty(len(key), device=dev)
+        for i in range(0, len(key), 512):
+            lab = Lg[i:i + 512].reshape(-1, K * K).long().clamp(max=11); cnt = torch.zeros(len(lab), 12, device=dev)
+            cnt.scatter_add_(1, lab, torch.ones_like(lab, dtype=torch.float32)); cnt = cnt[:, :11]
+            rein[i:i + 512] = cnt.max(1).values / cnt.sum(1).clamp(min=1)
+        gew = gew * ((1 - rein) + a.schwer_min) ** a.schwer
+        print("Gewichtung nach Mischung: Reinheit Median %.2f, Anteil Kacheln mit Reinheit > 0,95: %.2f" % (rein.median(), (rein > 0.95).float().mean()), flush=True)
     print("Region %.1f..%.1f: Kacheln %d (Training mit Rand %d)" % (a.lon_min, a.lon_max, inreg.sum(), intr.sum()), flush=True)
     tr = np.load("../data/train_5km.npz"); Xe = torch.tensor(np.c_[tr["lon"], tr["lat"]].astype(np.float32), device=dev); Ye = torch.tensor(tr["y"].astype(np.int64), device=dev)
     import pyarrow.parquet as pq, pyarrow.compute as pc
