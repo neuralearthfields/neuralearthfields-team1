@@ -54,6 +54,30 @@ def quant(W, bits, clip=1.0, achse=0):
     return torch.clamp(torch.round(W / s), -q - (1 if bits > 1 else 0), q) * s
 
 
+def mantisse(W, m):
+    """Round to m mantissa bits, full exponent range (custom float)."""
+    e = torch.floor(torch.log2(W.abs().clamp_min(1e-30)))
+    st = 2.0 ** (e - m)
+    return torch.round(W / st) * st
+
+
+def kmeans(W, bits, it=25):
+    """Per-layer codebook with 2^bits centres (1-d k-means, quantile start)."""
+    v = W.flatten()
+    c = torch.quantile(v[torch.randperm(len(v))[:200000]], torch.linspace(0.5 / 2 ** bits, 1 - 0.5 / 2 ** bits, 2 ** bits))
+    for _ in range(it):
+        g = (c[:-1] + c[1:]) / 2
+        idx = torch.bucketize(v, g)
+        s = torch.zeros_like(c).index_add_(0, idx, v)
+        n = torch.zeros_like(c).index_add_(0, idx, torch.ones_like(v))
+        c = torch.where(n > 0, s / n.clamp_min(1), c)
+    return c[torch.bucketize(v, (c[:-1] + c[1:]) / 2)].reshape(W.shape)
+
+
+def variante_f(params, f):
+    return [(W if j == 0 else f(W), b) for j, (W, b) in enumerate(params)]
+
+
 def variante(params, bits, clip=1.0, schichten=None, bias16=False):
     neu = []
     for j, (W, b) in enumerate(params):
@@ -72,6 +96,7 @@ def main():
     ap.add_argument("--daten", default="data")
     ap.add_argument("--bits", default="16,-16,8,7,6,5,4")
     ap.add_argument("--clips", default="1.0")
+    ap.add_argument("--nur_neu", action="store_true")
     ap.add_argument("--einzeln", type=int, default=0, help="bits for a per-layer sensitivity scan (0 = off)")
     a = ap.parse_args()
 
@@ -94,7 +119,7 @@ def main():
         print(f"  Marge < {g}: {int((marge < g).sum()):,}")
     print("  Marge Quantile 0.1/1/10/50 %:", [round(float(torch.quantile(marge[::7], q)), 3) for q in (0.001, 0.01, 0.1, 0.5)])
 
-    for clip in [float(c) for c in a.clips.split(",")]:
+    for clip in ([] if a.nur_neu else [float(c) for c in a.clips.split(",")]):
         for bits in [int(b) for b in a.bits.split(",")]:
             if bits in (16, -16) and clip != 1.0:
                 continue
@@ -103,6 +128,15 @@ def main():
             Eq = int((Lq.argmax(1) != y).sum())
             print(f"bits {bits:>3} clip {clip}: E = {Eq:,}  ({time.time() - t:.0f} s)", flush=True)
 
+    for m in (6, 5, 4, 3, 2):
+        Lq = logits(variante_f(params, lambda W: mantisse(W, m)), a.w0, X)
+        print(f"Mantisse {m} Bit: E = {int((Lq.argmax(1) != y).sum()):,}", flush=True)
+    for b in (8, 6, 5, 4):
+        Lq = logits(variante_f(params, lambda W: kmeans(W, b)), a.w0, X)
+        print(f"k-Means-Codebuch {b} Bit je Schicht: E = {int((Lq.argmax(1) != y).sum()):,}", flush=True)
+    W1 = params[1][0]
+    print("Gewichte Schicht 1: std", float(W1.std()), "max", float(W1.abs().max()), "Quantile 50/99/99.9/99.99 % |w|:",
+          [round(float(torch.quantile(W1.abs().flatten()[::3], q)), 4) for q in (0.5, 0.99, 0.999, 0.9999)])
     if a.einzeln:
         for j in range(1, len(params)):
             Lq = logits(variante(params, a.einzeln, 1.0, {j}), a.w0, X)
