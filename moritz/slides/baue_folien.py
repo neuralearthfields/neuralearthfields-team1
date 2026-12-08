@@ -353,9 +353,9 @@ for i, (kopf, unter) in enumerate([
 text(s, 0.9, 6.75, 11.5, 0.4, "Code: github.com/neuralearthfields/neuralearthfields-team1 (folder moritz/)", groesse=12,
      farbe=RGBColor(0xC9, 0xDE, 0xCF))
 
-# Reihenfolge: Titel, Vorhersagekarten (global, Zoom) als Einstieg, Ergebnisse, Overfitter, Interpolator, Längengrade, Fazit
+# Reihenfolge: Titel, Ergebnisse, Overfitter, Interpolator, Längengrade, Vorhersagekarten (global, Zoom), Fazit
 ids = prs.slides._sldIdLst; alle = list(ids)
-neu = [0, 8, 9, 1, 2, 3, 4, 5, 6, 7, 10, 11]
+neu = [0, 1, 2, 3, 4, 5, 6, 7, 10, 8, 9, 11]
 for e in alle: ids.remove(e)
 for i in neu: ids.append(alle[i])
 for n, sl in enumerate(prs.slides, start=1):
