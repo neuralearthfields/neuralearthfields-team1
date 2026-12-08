@@ -38,7 +38,7 @@ def main():
     ap.add_argument("--start", type=int, default=1, help="first layer to quantise (earlier ones must be quantised in --init)")
     ap.add_argument("--lr1", type=float, default=2e-6)
     ap.add_argument("--lr", type=float, default=1e-6)
-    ap.add_argument("--schritte1", type=int, default=8000)
+    ap.add_argument("--schritte1", type=int, default=12000)
     ap.add_argument("--schritte", type=int, default=6000)
     ap.add_argument("--warmup", type=int, default=100)
     ap.add_argument("--batch", type=int, default=65536)
@@ -50,7 +50,8 @@ def main():
     ap.add_argument("--plateau", type=int, default=1500, help="end the Adam phase when the best E has not improved for this many steps and E < 1000")
     ap.add_argument("--lbfgs", type=int, default=0, help="L-BFGS finishing rounds per stage (0 = off)")
     ap.add_argument("--lbfgs_max", type=int, default=60, help="keep doing L-BFGS rounds while they improve, up to this many")
-    ap.add_argument("--lbfgs_geduld", type=int, default=4, help="stop after this many rounds without improvement")
+    ap.add_argument("--lbfgs_geduld", type=int, default=8, help="stop after this many rounds without improvement")
+    ap.add_argument("--hinge_kappe", type=float, default=1.0, help="cap of the per-point hinge, so hopeless points do not dominate")
     ap.add_argument("--hinge", type=float, default=0.15, help="target margin of the squared-hinge finishing loss")
     ap.add_argument("--name", required=True)
     ap.add_argument("--aus", default="results_qat")
@@ -143,7 +144,7 @@ def main():
                 lg = vorwaerts(Ws, bs, Xa)
                 wahr = lg.gather(1, ya[:, None])[:, 0]
                 andere = lg.scatter(1, ya[:, None], -1e9).max(1).values
-                loss = torch.relu(a.hinge - (wahr - andere)).pow(2).sum()
+                loss = torch.clamp(torch.relu(a.hinge - (wahr - andere)), max=a.hinge_kappe).pow(2).sum()
                 loss.backward()
                 return loss
             opt.step(closure)
