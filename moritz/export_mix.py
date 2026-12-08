@@ -50,7 +50,7 @@ def codes_fuer(W, fmt):
     return (k + q), b, None, s
 
 
-def baue(params, cfg, w0, gespeichert=None, halb=False):
+def baue(params, cfg, w0, gespeichert=None, halb=False, halb_bias=False):
     inits, nodes = [], []
 
     def c(name, arr):
@@ -119,6 +119,9 @@ def baue(params, cfg, w0, gespeichert=None, halb=False):
                 wn = n("Mul", [n("Reshape", [kf, p + "form"], [p + "kr"]), p + "s"], [f"W{j}"])
         if j == 0:
             c(f"b{j}", b)  # first layer stays float32 (multiplied by w0)
+        elif halb_bias and not halb:  # biases float16, scales stay float32
+            c(f"b{j}_h", b.astype(np.float16))
+            n("Cast", [f"b{j}_h"], [f"b{j}"], to=TensorProto.FLOAT)
         else:
             fl(f"b{j}", b)
         a = n("Add", [n("MatMul", [h, wn], [f"m{j}"]), f"b{j}"], ["logits" if j == L - 1 else f"a{j}"])
@@ -144,12 +147,13 @@ def main():
     ap.add_argument("--w0", type=float, default=300.0)
     ap.add_argument("--daten", default="data")
     ap.add_argument("--aus", required=True)
+    ap.add_argument("--halb_bias", action="store_true", help="only the biases (except layer 0) as float16")
     ap.add_argument("--halb", action="store_true", help="biases (except layer 0) and column scales as float16")
     a = ap.parse_args()
     cfg = a.cfg.split(",") if a.cfg else json.load(open(a.mixjson))[-1]["cfg"]
     params = lade_params(a.ckpt)
     assert len(cfg) == len(params), (cfg, len(params))
-    m = baue(params, cfg, a.w0, np.load(a.ckpt), a.halb)
+    m = baue(params, cfg, a.w0, np.load(a.ckpt), a.halb, a.halb_bias)
     aus = Path(a.aus)
     aus.parent.mkdir(parents=True, exist_ok=True)
     onnx.save(m, aus.with_suffix(".onnx"))
