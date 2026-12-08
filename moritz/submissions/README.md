@@ -1,5 +1,14 @@
 # Submissions (Moritz)
 
+## klein-2 / klein-3 – Most Efficient Overfitter
+
+Same chain as klein-1 but starting from kF2b_L6 (layers 1–5 int8, layer 6 int7, E = 0): margin polish of float layer 7 (hinge 0.3), L-BFGS tail with layer 7 int9 and trainable scales (E = 9), then one more L-BFGS finish on the output layer, biases and scales (hinge 0.05) → E = 0.
+| | klein-2 | klein-3 |
+|---|---|---|
+| Export | `export_mix.py --cfg f32,i8,i8,i8,i8,i8,i7,i9,h16 --halb_bias` | same without `--halb_bias` |
+| ORT check | E = 0, 1.7833 MB, min margin 0.028 | E = 0, 1.7900 MB, min margin 0.044 |
+| sha256 | cec2b4b33256277d… | 3b6b6d899e79f031… |
+
 ## klein-1 – Most Efficient Overfitter (best so far)
 
 `klein-1.zip` is the exact file uploaded to the competition (= `quant/onnx_kand/t9s_hb.zip` on MARVIN).
