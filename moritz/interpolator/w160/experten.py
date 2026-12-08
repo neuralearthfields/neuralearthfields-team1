@@ -8,6 +8,7 @@ ap = argparse.ArgumentParser()
 for k, v in dict(stufen=15, n0=16, F=2, log2T=26, breite=64, batch=1 << 19, lr=1e-2, lr_mlp=2e-3, stunden=3.8, bericht=1000, seed=10, rand=0.5).items():
     ap.add_argument("--" + k, type=type(v), default=v)
 ap.add_argument("--grenzen", type=float, nargs="+", default=[-180.0, 27.6, 180.0]); ap.add_argument("--name", default="x2")
+ap.add_argument("--ende", default="")  # festes Ende "HH:MM" (Ortszeit, heute): Lernrate und Laufzeit richten sich danach
 a = ap.parse_args(); torch.manual_seed(a.seed); dev = "cuda"; t0 = time.time()
 torch.backends.cuda.matmul.allow_tf32 = True
 R = 262144; ZE = 360.0 / R; K = 256; G = a.grenzen; NE = len(G) - 1
@@ -71,7 +72,13 @@ def sichern(verlauf):
         json.dump(dict(vars(a), art="hash", flaeche=1, lon_min=G[k], lon_max=G[k + 1], verlauf=verlauf), open(st + ".json", "w"), indent=1)
 
 
-budget = a.stunden * 3600; s = 0; t1 = time.time(); verlauf = []; lz = 0.0
+budget = a.stunden * 3600
+if a.ende:
+    import datetime as _dt
+    h, mi = map(int, a.ende.split(":")); jetzt = _dt.datetime.now(); ziel = jetzt.replace(hour=h, minute=mi, second=0, microsecond=0)
+    budget = min(budget, max((ziel - jetzt).total_seconds() - 120, 600))  # 2 min Puffer fürs Speichern
+    print("Laufzeit bis %s: %.2f h" % (a.ende, budget / 3600), flush=True)
+s = 0; t1 = time.time(); verlauf = []; lz = 0.0
 while True:
     el = time.time() - t1; fr = min(el / budget, 1.0)
     if fr >= 1.0: break
