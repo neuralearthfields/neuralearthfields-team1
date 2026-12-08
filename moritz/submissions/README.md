@@ -1,5 +1,16 @@
 # Submissions (Moritz)
 
+## bright-wren – Most Efficient Overfitter (best so far)
+
+`bright-wren.zip` is the exact file uploaded to the competition (= `quant/onnx_mix/a_mix_309.zip` on MARVIN).
+
+| | |
+|---|---|
+| Leaderboard | E = 0, size 3.096 MB, S = 3.096 (held-out accuracy 68.78 %) |
+| Model | same network as slow-river (run A: sine MLP depth 8, width 565, 2,247,016 weights, w0 = 300) |
+| Compression | post-training mixed precision per layer without retraining: int8 for layers 5 and 7, mantissa codebooks for the others, bit-packed in the ONNX graph (`mixpraez.py`, `export_mix.py`, commit 01a3ba9); training `run_overfit.sh A` (commit 1ddcfd7) |
+| sha256 | 1532ec0bd3edbc6e… |
+
 ## slow-river – Most Efficient Overfitter
 
 `slow-river.zip` is the exact file uploaded to the competition (contains `model.onnx`, stored).
