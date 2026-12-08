@@ -253,7 +253,40 @@ fuss(s, 8)
 s.notes_slide.notes_text_frame.text = ("Multiresolution hash grid in the style of Instant-NGP: coarse levels are dense tables, fine levels are hashed. "
                                        "x4_8: four experts with 2^25 rows; x2_8c: two experts with 2^26 rows.")
 
-# 9 Fazit
+# Vorhersagekarten
+KLASSEN = [("Tree cover", "006400"), ("Shrubland", "ffbb22"), ("Grassland", "ffff4c"), ("Cropland", "f096ff"), ("Built-up", "fa0000"),
+           ("Bare / sparse", "b4b4b4"), ("Snow / ice", "f0f0f0"), ("Water", "0064c8"), ("Herb. wetland", "0096a0"), ("Mangroves", "00cf75"), ("Moss / lichen", "fae6a0")]
+
+
+def legende(s, x, y, spalten=6, bw=2.0):
+    for i, (n, h) in enumerate(KLASSEN):
+        xx = x + (i % spalten) * bw; yy = y + (i // spalten) * 0.32
+        q = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(xx), Inches(yy + 0.04), Inches(0.2), Inches(0.2))
+        q.fill.solid(); q.fill.fore_color.rgb = RGBColor.from_string(h.upper()); q.line.color.rgb = RGBColor(0xAA, 0xAA, 0xAA); q.line.width = Pt(0.5)
+        text(s, xx + 0.25, yy - 0.04, bw - 0.3, 0.3, n, groesse=11, farbe=TEXT)
+
+
+s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "genau-5 predictions: the whole land surface")
+s.shapes.add_picture("karten/global_genau-5.png", Inches(0.6), Inches(1.35), width=Inches(12.1))
+legende(s, 0.9, 6.25)
+fuss(s, 9)
+s.notes_slide.notes_text_frame.text = "Predicted class on a 0.2° grid over land, computed with the submitted ONNX file (input only lon, lat)."
+
+s = prs.slides.add_slide(LEER); hintergrund(s, WEISS); titel(s, "Zoom: Cologne–Bonn, about 100 × 80 km")
+for i, (bild, kopf, unter) in enumerate([("karten/bonn_labels.png", "5 km training labels", "nearest training point"),
+                                         ("karten/bonn_klein-2.png", "klein-2 (overfitter)", "exact at the points, smooth blobs in between"),
+                                         ("karten/bonn_genau-5.png", "genau-5 (interpolator)", "Rhine, cities and fields from the AlphaEarth teacher")]):
+    x = 0.6 + i * 4.1
+    s.shapes.add_picture(bild, Inches(x), Inches(1.45), width=Inches(3.9))
+    text(s, x, 4.65, 3.9, 0.4, kopf, groesse=16, farbe=DUNKEL, fett=True, schrift=KOPF)
+    text(s, x, 5.05, 3.9, 0.7, unter, groesse=13, farbe=GRAU, kursiv=True)
+legende(s, 0.9, 6.0)
+fuss(s, 10)
+s.notes_slide.notes_text_frame.text = ("Region 6.4–7.8° E, 50.3–51.0° N, predicted on a 0.002° grid (~150–200 m). "
+                                       "klein-2 memorises the 5 km points but has no information between them; genau-5 shows the river, "
+                                       "Cologne (top), Bonn (centre), Koblenz (bottom right) and the field pattern.")
+
+# 11 Fazit
 s = prs.slides.add_slide(LEER); hintergrund(s, DUNKEL)
 text(s, 0.9, 0.7, 11.5, 0.9, "Takeaways", groesse=40, farbe=WEISS, fett=True, schrift=KOPF)
 for i, (kopf, unter) in enumerate([
